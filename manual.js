@@ -381,10 +381,13 @@
         ['Mão', 'Uma rodada. Cada jogador recebe 3 cartas. Vale 1 ponto, ou mais se alguém pedir truco.'],
         ['Tombo', 'Cada uma das até 3 jogadas da mão. Cada um joga 1 carta e a mais forte ganha. Quem fizer 2 tombos leva a mão.'],
         ['Monte e cortar', 'Monte é o maço de cartas. Cortar é dividir o monte em dois antes de dar as cartas.'],
+        ['Naipes', 'Os 4 desenhos das cartas. Na mesa: paus (o porrete), copa (a taça), espada e ouro (a moeda).'],
+        ['Figuras', 'Valete (10), Cavalo (11) e Rei (12). Cada figura segura o desenho do seu naipe: Rei com a taça é Rei de Copas.'],
         ['Vira', 'A carta que fica virada para cima na mesa depois de dar as cartas. Ela mostra quais são as manilhas.'],
         ['Manilha', 'As 4 cartas logo acima do vira. São as mais fortes daquela mão.'],
         ['Zap', 'A manilha de Paus. É a carta mais forte de todas.'],
         ['Espadilha', 'A manilha de Espadas (a terceira mais forte).'],
+        ['Mole', 'A manilha de Ouros. "Tenho mole" = tenho a manilha de Ouros. É só outro nome.'],
         ['Empachar', 'Empatar: a carta mais alta de cada equipe tem o mesmo número. Manilha nunca empacha.'],
         ['Matar', 'Jogar uma carta maior que a do adversário.'],
         ['Truco, Seis, Nove e Doze', 'Pedidos para a mão valer mais: 3, 6, 9 e 12 pontos.'],
@@ -401,7 +404,7 @@
 <ul><li>Jogam <strong>4 pessoas, 2 contra 2</strong>. O parceiro senta na sua frente. (Também dá para jogar 1 contra 1.)</li><li>Cada um recebe <strong>3 cartas</strong>. Uma carta é virada na mesa: o <strong>vira</strong>. Ele mostra as cartas mais fortes da mão, as <strong>manilhas</strong>.</li><li>Cada um joga 1 carta por vez. A mais forte ganha o <strong>tombo</strong>. Quem fizer <strong>2 tombos</strong> ganha a <strong>mão</strong>.</li><li>Ganhou a mão: <strong>+1 ponto</strong>. Com <strong>truco</strong>, a mão vale mais.</li><li>A primeira equipe a fazer <strong>12 pontos</strong> ganha a partida.</li></ul>
 <h3>Palavras do truco</h3>` + htmlGlossario(),
         baralho: `<p>Regras do truco de Santa Catarina, com <strong>baralho espanhol</strong>: 40 cartas, <strong>sem os 8, os 9 e os curingas</strong>.</p>
-<ul><li>São 4 naipes: <strong>Paus</strong>, <strong>Copas</strong>, <strong>Espadas</strong> e <strong>Ouros</strong>.</li><li>Cada naipe tem as cartas <strong>1 (Ás) a 7</strong> e as figuras <strong>10 (Valete)</strong>, <strong>11 (Cavalo)</strong> e <strong>12 (Rei)</strong>.</li></ul>
+<ul><li>São 4 naipes: <strong>Paus</strong> (o porrete), <strong>Copas</strong> (a taça, na mesa se diz "copa"), <strong>Espadas</strong> (a espada) e <strong>Ouros</strong> (a moeda de ouro).</li><li>Cada naipe tem as cartas <strong>1 (Ás) a 7</strong> e as figuras <strong>10 (Valete)</strong>, <strong>11 (Cavalo)</strong> e <strong>12 (Rei)</strong>.</li><li>Toda figura <strong>segura o desenho do seu naipe</strong>. Ex.: o Rei com a taça na mão é o Rei de Copas.</li></ul>
 <p class="destaque"><strong>Objetivo:</strong> a primeira equipe (ou jogador) a fazer <strong>12 pontos</strong> ganha a partida.</p>`,
         forca: `<p>Fora as manilhas, a força das cartas nunca muda. Da <strong>mais forte</strong> para a <strong>mais fraca</strong>:</p>
 <p class="destaque"><strong>3 &gt; 2 &gt; Ás (1) &gt; Rei (12) &gt; Cavalo (11) &gt; Valete (10) &gt; 7 &gt; 6 &gt; 5 &gt; 4</strong></p>
@@ -410,7 +413,7 @@
 <p>As <strong>manilhas</strong> são as cartas <strong>logo acima do vira</strong>, na ordem de força. São as 4 cartas mais fortes daquela mão e mudam a cada mão.</p>
 <ul><li>Vira 5 → manilhas são os <strong>6</strong>.</li><li>Vira 7 → manilhas são os <strong>10 (Valetes)</strong>, porque não existem 8 e 9.</li><li>Vira 12 (Rei) → manilhas são os <strong>Ases (1)</strong>.</li><li>Vira 3 → manilhas são os <strong>4</strong> (a fila recomeça).</li></ul>`,
         naipes: `<p>Entre as manilhas quem decide é o <strong>naipe</strong>. Por isso <strong>manilha nunca empacha</strong>: a de naipe mais forte sempre ganha.</p>
-<p><strong>Manilhas, da mais forte para a mais fraca:</strong></p><ol><li><strong>Zap</strong> (Paus)</li><li><strong>Copas</strong></li><li><strong>Espadilha</strong> (Espadas)</li><li><strong>Ouros</strong></li></ol>
+<p><strong>Manilhas, da mais forte para a mais fraca:</strong></p><ol><li><strong>Zap</strong> (Paus)</li><li><strong>Copas</strong></li><li><strong>Espadilha</strong> (Espadas)</li><li><strong>Ouros</strong>, também chamada de <strong>Mole</strong>. "Tenho mole" = tenho a manilha de Ouros.</li></ol>
 <p class="destaque">Qualquer manilha, até a de Ouros, ganha de qualquer carta normal, inclusive do 3.</p>`,
         mao: `<ul><li>Uma rodada se chama <strong>mão</strong>. Cada jogador recebe <strong>3 cartas</strong>.</li><li>Quem embaralha passa o monte para o jogador da <strong>esquerda dele</strong> cortar. Com 4 jogadores, quem cortou pega uma carta do corte, olha e <strong>passa para o parceiro</strong>: ela é a <strong>primeira das 3 cartas</strong> dele, e quem dá as cartas entrega só mais 2 para ele. Depois devolve o monte para quem embaralhou.</li><li>As cartas são dadas a começar pelo jogador da <strong>direita</strong> de quem embaralhou. Esse jogador também <strong>joga primeiro</strong>.</li><li>A mão tem até 3 <strong>tombos</strong>. Em cada tombo, cada um joga 1 carta, e a vez passa para o jogador <strong>à sua direita</strong>. A carta mais forte ganha o tombo, e quem ganhou começa o próximo.</li><li>A equipe que ganhar <strong>2 dos 3 tombos</strong> ganha a mão e marca <strong>1 ponto</strong>.</li></ul>`,
         empate: `<p><strong>Empachar</strong> é empatar: a carta mais alta de cada equipe tem o mesmo número (e não é manilha).</p>
@@ -524,7 +527,7 @@
                 },
             },
             {
-                t: 'São <b>4 naipes</b>: <b>Paus</b> (o porrete), <b>Copas</b> (a taça), <b>Espadas</b> e <b>Ouros</b> (a moeda).',
+                t: 'São <b>4 naipes</b>, cada um com seu desenho: <b>Paus</b> é o porrete, <b>Copas</b> é a taça, <b>Espadas</b> é a espada e <b>Ouros</b> é a moeda de ouro. Na mesa a gente fala: <b>paus</b>, <b>copa</b>, <b>espada</b> e <b>ouro</b>.',
                 async f() {
                     const velhas = [...P.cartas];
                     await Promise.all(velhas.map((c, i) => P.mover(c, { x: 50, y: 120, r: 0, aberta: false }, { dur: 450, arco: 10, atraso: i * 30, mudo: true })));
@@ -537,7 +540,7 @@
                 },
             },
             {
-                t: 'Cada naipe tem <b>10 cartas</b>: do <b>1 ao 7</b> e as figuras <b>10 Valete</b>, <b>11 Cavalo</b> e <b>12 Rei</b>.',
+                t: 'Cada naipe tem <b>10 cartas</b>: do <b>1 ao 7</b> e as figuras <b>10 Valete</b>, <b>11 Cavalo</b> e <b>12 Rei</b>. Toda figura <b>segura o desenho do seu naipe</b>: este Rei segura a <b>taça</b>, então é o <b>Rei de Copas</b>.',
                 async f() {
                     for (const c of [...P.cartas]) { await P.mover(c, { y: 130, aberta: false }, { dur: 300, arco: 0, mudo: true }); P.remover(c); }
                     P.extras.slice().forEach(P.tirar);
@@ -764,12 +767,12 @@
         montar() { P.inclinar(14); },
         passos: [
             {
-                t: 'Com vira <b>4</b>, as manilhas são os <b>5</b>. Entre elas manda o naipe: <b>Zap (Paus)</b> &gt; <b>Copas</b> &gt; <b>Espadilha (Espadas)</b> &gt; <b>Ouros</b>.',
+                t: 'Com vira <b>4</b>, as manilhas são os <b>5</b>. Entre elas manda o naipe: <b>Zap (Paus)</b> &gt; <b>Copas</b> &gt; <b>Espadilha (Espadas)</b> &gt; <b>Ouros</b>. A manilha de Ouros também se chama <b>Mole</b>: "tenho mole" quer dizer "tenho a manilha de Ouros".',
                 async f() {
                     const v = P.carta(4, 'copas', { x: 50, y: 50, aberta: false, s: 1 });
                     await P.mover(v, { x: 86, y: 14, aberta: true, s: 1, r: 8 }, { dur: 700, arco: 60 });
                     P.rotulo('Vira 4', 86, 34, 'ouro');
-                    const dados = [['paus', 'Zap', 1], ['copas', 'Copas', 2], ['espadas', 'Espadilha', 3], ['ouros', 'Ouros', 4]];
+                    const dados = [['paus', 'Zap', 1], ['copas', 'Copas', 2], ['espadas', 'Espadilha', 3], ['ouros', 'Ouros (Mole)', 4]];
                     const xs = [17, 39, 61, 83], ys = [44, 50, 56, 62];
                     for (let i = 0; i < 4; i++) {
                         const [s, nome, pos] = dados[i];

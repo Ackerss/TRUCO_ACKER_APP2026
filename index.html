@@ -131,7 +131,7 @@
             <button type="button" id="reset-game-btn">Reiniciar partida</button>
             <button type="button" id="reset-all-btn" class="danger">Zerar placar e histórico</button>
         </div>
-        <p class="notice">Versão 3.20</p>
+        <p class="notice">Versão 3.21</p>
         <p id="offline-status" class="notice" role="status">Verificando disponibilidade offline…</p>
         <p id="options-message" class="notice" role="status" hidden></p>
     </dialog>
@@ -207,6 +207,9 @@
                 <h3>1. O baralho e o objetivo</h3>
                 <p>Usa-se o <strong>baralho espanhol</strong>: 40 cartas, <strong>sem os 8, os 9 e os curingas</strong>. Cada naipe
                     (Paus, Copas, Espadas e Ouros) tem as cartas 1 (Ás) a 7, 10 (Valete), 11 (Cavalo) e 12 (Rei).</p>
+                <p>Cada naipe tem um desenho: <strong>Paus</strong> é o porrete, <strong>Copas</strong> é a taça (na mesa se diz "copa"),
+                    <strong>Espadas</strong> é a espada e <strong>Ouros</strong> é a moeda de ouro. Toda figura segura o desenho do seu naipe:
+                    o Rei com a taça na mão é o Rei de Copas.</p>
                 <p>Ganha a partida a primeira equipe (ou jogador) a fazer <strong>12 pontos</strong>.</p>
 
                 <h3>2. A força das cartas</h3>
@@ -231,7 +234,7 @@
                         <li><strong>Zap</strong> (Paus)</li>
                         <li><strong>Copas</strong></li>
                         <li><strong>Espadilha</strong> (Espadas)</li>
-                        <li><strong>Ouros</strong></li>
+                        <li><strong>Ouros</strong>, também chamada de <strong>Mole</strong> ("tenho mole" = tenho a manilha de Ouros)</li>
                     </ol>
                 </div>
 
@@ -321,11 +324,14 @@
                     <li><strong>Partida:</strong> o jogo inteiro, até 12 pontos; tem várias mãos.</li>
                     <li><strong>Mão:</strong> uma rodada; cada jogador recebe 3 cartas.</li>
                     <li><strong>Monte e cortar:</strong> monte é o maço de cartas; cortar é dividi-lo em dois antes de dar as cartas.</li>
+                    <li><strong>Naipes na mesa:</strong> paus (o porrete), copa (a taça), espada e ouro (a moeda).</li>
+                    <li><strong>Figuras:</strong> Valete (10), Cavalo (11) e Rei (12); cada uma segura o desenho do seu naipe.</li>
                     <li><strong>Tombo:</strong> cada uma das até 3 jogadas da mão.</li>
                     <li><strong>Vira:</strong> a carta virada na mesa que mostra as manilhas.</li>
                     <li><strong>Manilha:</strong> as 4 cartas logo acima do vira, as mais fortes da mão.</li>
                     <li><strong>Zap:</strong> a manilha de Paus, a carta mais forte de todas.</li>
                     <li><strong>Espadilha:</strong> a manilha de Espadas.</li>
+                    <li><strong>Mole:</strong> a manilha de Ouros. "Tenho mole" = tenho a manilha de Ouros.</li>
                     <li><strong>Empachar:</strong> empatar.</li>
                     <li><strong>Matar:</strong> jogar uma carta maior que a do adversário.</li>
                     <li><strong>Correr:</strong> desistir da mão; quem pediu leva o que a mão valia antes do pedido.</li>

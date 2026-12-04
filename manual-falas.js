@@ -6,12 +6,12 @@ self.FALAS = {
     resumo_2: 'Cada um recebe três cartas. Depois, uma carta é virada na mesa: o vira. Ele mostra quais são as cartas mais fortes desta mão, as manilhas.',
     resumo_3: 'Cada um joga uma carta por vez. A carta mais forte ganha o tombo. Quem ganhar dois dos três tombos ganha a mão.',
     resumo_4: 'Ganhou a mão: mais um ponto. Pedindo truco, a mão vale mais. A primeira equipe a fazer doze pontos ganha a partida. Agora, veja cada parte com calma nos próximos capítulos.',
-    glossario: 'Palavras do truco. Partida: o jogo inteiro, até doze pontos; uma partida tem várias mãos. Mão: é uma rodada; cada jogador recebe três cartas. Tombo: cada uma das três jogadas da mão; quem fizer dois tombos leva a mão. Monte: o maço de cartas; cortar é dividir o monte em dois antes de dar as cartas. Vira: a carta virada na mesa, que mostra as manilhas. Manilha: as quatro cartas logo acima do vira, as mais fortes da mão. Zap: a manilha de Paus, a carta mais forte de todas. Espadilha: a manilha de Espadas. Empachar: empatar. Matar: jogar uma carta maior que a do adversário. Truco, seis, nove e doze: pedidos para a mão valer mais. Correr: desistir da mão. Facão: blefe, pedir truco sem ter carta boa. Embaralhador: quem embaralha e dá as cartas. Mão de onze: quando uma equipe chega a onze pontos e decide se joga. Escurinha e escurona: jeitos de jogar no escuro, quando empata em onze a onze. E o botão menos um, no placar, tira um ponto se você marcou errado.',
+    glossario: 'Palavras do truco. Partida: o jogo inteiro, até doze pontos; uma partida tem várias mãos. Mão: é uma rodada; cada jogador recebe três cartas. Tombo: cada uma das três jogadas da mão; quem fizer dois tombos leva a mão. Monte: o maço de cartas; cortar é dividir o monte em dois antes de dar as cartas. Naipes: os quatro desenhos das cartas; na mesa, a gente fala paus, que é o porrete; copa, a taça; espada; e ouro, a moeda. Figuras: o Valete, o Cavalo e o Rei; cada figura segura o desenho do seu naipe. Vira: a carta virada na mesa, que mostra as manilhas. Manilha: as quatro cartas logo acima do vira, as mais fortes da mão. Zap: a manilha de Paus, a carta mais forte de todas. Espadilha: a manilha de Espadas. Mole: a manilha de Ouros; tenho mole quer dizer tenho a manilha de Ouros. Empachar: empatar. Matar: jogar uma carta maior que a do adversário. Truco, seis, nove e doze: pedidos para a mão valer mais. Correr: desistir da mão. Facão: blefe, pedir truco sem ter carta boa. Embaralhador: quem embaralha e dá as cartas. Mão de onze: quando uma equipe chega a onze pontos e decide se joga. Escurinha e escurona: jeitos de jogar no escuro, quando empata em onze a onze. E o botão menos um, no placar, tira um ponto se você marcou errado.',
 
     // Capítulo 2 · O baralho e o objetivo
     baralho_1: 'Capítulo dois: o baralho e o objetivo. O truco usa o baralho espanhol, com quarenta cartas. Veja o leque abrindo na mesa.',
-    baralho_2: 'São quatro naipes: Paus, que é o porrete; Copas, a taça; Espadas; e Ouros, a moeda.',
-    baralho_3: 'Cada naipe tem dez cartas: do um ao sete, e as figuras: o dez é o Valete, o onze é o Cavalo e o doze é o Rei.',
+    baralho_2: 'São quatro naipes, cada um com seu desenho: Paus é o porrete; Copas é a taça; Espadas é a espada; e Ouros é a moeda de ouro. Na mesa, a gente fala: paus, copa, espada e ouro.',
+    baralho_3: 'Cada naipe tem dez cartas: do um ao sete, e as figuras: o dez é o Valete, o onze é o Cavalo e o doze é o Rei. Toda figura segura o desenho do seu naipe: este Rei segura a taça, então é o Rei de Copas.',
     baralho_4: 'O oito e o nove não existem neste baralho, nem os curingas. Ganha a partida a equipe que fizer doze pontos primeiro.',
     baralho_x: 'Escolha um naipe para ver as dez cartas. Toque numa carta para ver de perto.',
 
@@ -39,7 +39,7 @@ self.FALAS = {
     vira_12: 'Vira Rei. As manilhas são os ases.',
 
     // Capítulo 5 · Qual manilha ganha?
-    naipes_1: 'Capítulo cinco: qual manilha ganha? Com vira quatro, as manilhas são os cincos. Entre elas, quem manda é o naipe: primeiro o Zap, de Paus; depois Copas; depois a Espadilha, de Espadas; e por último Ouros.',
+    naipes_1: 'Capítulo cinco: qual manilha ganha? Com vira quatro, as manilhas são os cincos. Entre elas, quem manda é o naipe: primeiro o Zap, de Paus; depois Copas; depois a Espadilha, de Espadas; e por último Ouros. A manilha de Ouros também se chama mole: quem diz tenho mole, tem a manilha de Ouros.',
     naipes_2: 'Manilha nunca empacha. Cinco de Copas contra cinco de Ouros: Copas ganha, porque o naipe é mais forte.',
     naipes_3: 'Até a manilha mais fraca, a de Ouros, ganha de qualquer carta normal. Inclusive do três.',
     naipes_x: 'Olhe o vira, descubra as manilhas, e toque na carta que ganha.',
