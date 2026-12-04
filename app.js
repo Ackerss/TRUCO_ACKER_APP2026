@@ -1,1141 +1,1031 @@
-// --- Variáveis Globais ---
-let scoreNos = 0, scoreEles = 0;
-let prevScoreNos = 0, prevScoreEles = 0;
-let isInitialState = true;
-const maxScore = 12;
-let matchesWonNos = 0, matchesWonEles = 0;
-let playerNames = [];
-let currentDealerIndex = 0;
-let timerIntervalId = null;
-let gameStartTime = null;
-let matchDurationHistory = [];
-let undoState = null;
-let teamNameNos = "Nós";
-let teamNameEles = "Eles";
-let currentTheme = 'dark';
+import { announce, announcePriority, stopAudio, voiceFor, nicknamePhrase, localBrazilianVoice, NAME_LABELS, TEAM_LABELS } from './voice.js';
+
+const SESSION_KEY = 'truco_acker_session_v3';
+const POINTS_AUDIO = { 1: 'um_ponto', 3: 'truco', 6: 'seis', 9: 'nove', 12: 'doze' };
+const MAX_SCORE = 12;
+const HAND_TAP_DELAY = 900;
+const SCORE_REPEAT_DELAY = 350;
+const UNDO_LIMIT = 50;
+const lastScoreTap = new Map();
+const $ = id => document.getElementById(id);
+const scoreButtons = [...document.querySelectorAll('.controls button')];
+const scoreGroups = [...document.querySelectorAll('[data-team-controls]')];
+const teamTitles = [$('team-name-nos'), $('team-name-eles')];
+const scores = [$('score-nos'), $('score-eles')];
+const matchWins = [$('match-wins-nos'), $('match-wins-eles')];
+const defaultTeams = ['Nós', 'Eles'];
+const defaults = count => Array.from({ length: count }, (_, index) => 'Jogador ' + (index + 1));
+
+function newRound(dealer = 0) {
+    return { score: [0, 0], previous: null, dealer, started: null, ended: null, winner: null, accepted: false, decisionAvailableAt: 0 };
+}
+
+function initialState() {
+    return {
+        version: 3, settings: { theme: 'dark', sound: true, largeText: false },
+        mode: 4, teams: [...defaultTeams], players: { 2: defaults(2), 4: defaults(4) },
+        round: newRound(), wins: [0, 0], history: [], undo: [], setupDone: false,
+    };
+}
+
+function readStored(key) {
+    try {
+        const raw = localStorage.getItem(key);
+        return raw === null ? null : JSON.parse(raw);
+    } catch {
+        return null;
+    }
+}
+
+function loadLegacy() {
+    const legacy = field => readStored('truco_acker_' + field + '_v2');
+    const number = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+    const text = (value, fallback) => typeof value === 'string' && value.trim() ? value.trim() : fallback;
+    const data = initialState();
+    data.mode = legacy('gameMode') === 2 ? 2 : 4;
+    data.settings.theme = legacy('theme') === 'light' ? 'light' : 'dark';
+    data.settings.sound = legacy('soundOn') !== false;
+    data.teams = [text(legacy('teamNameNos'), defaultTeams[0]), text(legacy('teamNameEles'), defaultTeams[1])];
+    const players = legacy('playerNames');
+    if (Array.isArray(players) && players.length === data.mode) {
+        data.players[data.mode] = defaults(data.mode).map((name, index) => text(players[index], name));
+        data.setupDone = true;
+    }
+    const entries = legacy('durationHistory');
+    if (Array.isArray(entries)) {
+        data.history = entries.filter(entry => entry && (entry.winner === 'nos' || entry.winner === 'eles'))
+            .map(entry => ({
+                winner: entry.winner === 'nos' ? 0 : 1,
+                name: entry.mode === 2
+                    ? text(entry.playerNames?.[entry.winner === 'nos' ? 0 : 1], entry.winner === 'nos' ? 'Jogador 1' : 'Jogador 2')
+                    : text(entry.winner === 'nos' ? entry.teamNameNos : entry.teamNameEles, entry.winner === 'nos' ? 'Nós' : 'Eles'),
+                mode: entry.mode === 2 ? 2 : 4,
+                duration: number(entry.duration),
+            }));
+    }
+    data.wins = [number(legacy('matchesNos')), number(legacy('matchesEles'))];
+    data.round.score = [Math.min(MAX_SCORE, number(legacy('scoreNos'))), Math.min(MAX_SCORE, number(legacy('scoreEles')))];
+    if (legacy('isInitial') === false) {
+        data.round.previous = [number(legacy('prevScoreNos')), number(legacy('prevScoreEles'))];
+    }
+    data.round.dealer = number(legacy('dealerIndex')) % data.mode;
+    const winner = data.round.score.findIndex(score => score >= MAX_SCORE);
+    data.round.winner = winner === -1 ? null : winner;
+    return data;
+}
+
+function readSession() {
+    const stored = readStored(SESSION_KEY);
+    if (stored?.version !== 3 || !stored.round || !stored.settings || !stored.players) return null;
+    if (!Array.isArray(stored.undo)) stored.undo = stored.undo ? [stored.undo] : [];
+    delete stored.round.waitingForNextHand;
+    return stored;
+}
+
+function loadState() {
+    return readSession() ?? loadLegacy();
+}
+
+let state = loadState();
+let canSync = true;
 let wakeLock = null;
-let isSoundOn = true;
-let gameMode = 4;
-let isGameEffectivelyOver = false;
+let wakeRequest = false;
+let installPrompt = null;
+let updateWorker = null;
+let reloadForUpdate = false;
+let nameEdit = null;
+let correctionVersion;
 
-// --- Constantes Chaves localStorage ---
-const STORAGE_KEYS = {
-    SCORE_NOS: 'truco_acker_scoreNos_v2',
-    SCORE_ELES: 'truco_acker_scoreEles_v2',
-    PREV_SCORE_NOS: 'truco_acker_prevScoreNos_v2',
-    PREV_SCORE_ELES: 'truco_acker_prevScoreEles_v2',
-    IS_INITIAL: 'truco_acker_isInitial_v2',
-    MATCHES_NOS: 'truco_acker_matchesNos_v2',
-    MATCHES_ELES: 'truco_acker_matchesEles_v2',
-    PLAYER_NAMES: 'truco_acker_playerNames_v2',
-    DEALER_INDEX: 'truco_acker_dealerIndex_v2',
-    TEAM_NAME_NOS: 'truco_acker_teamNameNos_v2',
-    TEAM_NAME_ELES: 'truco_acker_teamNameEles_v2',
-    DURATION_HISTORY: 'truco_acker_durationHistory_v2',
-    THEME: 'truco_acker_theme_v2',
-    SOUND_ON: 'truco_acker_soundOn_v2',
-    GAME_MODE: 'truco_acker_gameMode_v2'
-};
-
-// --- Elementos do DOM ---
-let scoreNosElement, scoreElesElement, prevScoreNosElement, prevScoreElesElement,
-    matchWinsNosElement, matchWinsElesElement, dealerNameElement, currentTimerElement,
-    durationHistoryListElement, undoButton, teamNameNosElement, teamNameElesElement,
-    themeToggleButton, soundToggleButton, bodyElement, themeMeta, mainTitleElement,
-    editPlayersButton, editTeamsButton, changeGameModeButton, exportHistoryButton, footerTextElement,
-    dealerSectionElement, nextDealerButtonElement, scoreControlsContainer;
-
-// --- Funções de Armazenamento Local ---
-function saveData(key, data) {
-    try { localStorage.setItem(key, JSON.stringify(data)); }
-    catch (e) { console.error("Erro ao salvar dados:", key, e); }
+function syncState() {
+    if (canSync) {
+        state = readSession() ?? state;
+    }
 }
-function loadData(key, defaultValue = null) {
+
+// Read, change and save while holding one lock per scoreboard and browser profile.
+let lockDatabase;
+function openLockDatabase() {
+    if (!lockDatabase) {
+        lockDatabase = new Promise((resolve, reject) => {
+            if (!window.indexedDB) { reject(new Error('Sem IndexedDB')); return; }
+            const opening = window.indexedDB.open(SESSION_KEY + '_mutex', 1);
+            opening.onupgradeneeded = () => opening.result.createObjectStore('writes');
+            opening.onsuccess = () => {
+                const database = opening.result;
+                database.onversionchange = () => { database.close(); lockDatabase = null; };
+                resolve(database);
+            };
+            opening.onerror = () => reject(opening.error);
+            opening.onblocked = () => reject(new Error('A trava do placar está ocupada'));
+        }).catch(error => { lockDatabase = null; throw error; });
+    }
+    return lockDatabase;
+}
+async function withScoreboardWrite(action) {
+    let applied = false;
+    const apply = () => {
+        applied = true;
+        syncState();
+        action();
+    };
     try {
-        const data = localStorage.getItem(key);
-        return data ? JSON.parse(data) : defaultValue;
-    } catch (e) {
-        console.error("Erro ao carregar dados:", key, e);
-        return defaultValue;
-    }
-}
-function saveGameMode() { saveData(STORAGE_KEYS.GAME_MODE, gameMode); }
-function loadGameMode() { gameMode = loadData(STORAGE_KEYS.GAME_MODE, 4); }
-
-function saveGameState() {
-    saveData(STORAGE_KEYS.SCORE_NOS, scoreNos);
-    saveData(STORAGE_KEYS.SCORE_ELES, scoreEles);
-    saveData(STORAGE_KEYS.PREV_SCORE_NOS, prevScoreNos);
-    saveData(STORAGE_KEYS.PREV_SCORE_ELES, prevScoreEles);
-    saveData(STORAGE_KEYS.IS_INITIAL, isInitialState);
-    saveData(STORAGE_KEYS.MATCHES_NOS, matchesWonNos);
-    saveData(STORAGE_KEYS.MATCHES_ELES, matchesWonEles);
-    saveData(STORAGE_KEYS.PLAYER_NAMES, playerNames);
-    saveData(STORAGE_KEYS.DEALER_INDEX, currentDealerIndex);
-    if (gameMode === 4) {
-        saveData(STORAGE_KEYS.TEAM_NAME_NOS, teamNameNos);
-        saveData(STORAGE_KEYS.TEAM_NAME_ELES, teamNameEles);
-    }
-    saveData(STORAGE_KEYS.DURATION_HISTORY, matchDurationHistory);
-}
-function loadGameSettings() {
-    currentTheme = loadData(STORAGE_KEYS.THEME, 'dark');
-    isSoundOn = loadData(STORAGE_KEYS.SOUND_ON, true);
-    loadGameMode();
-}
-function loadGameData() {
-    scoreNos = loadData(STORAGE_KEYS.SCORE_NOS, 0);
-    scoreEles = loadData(STORAGE_KEYS.SCORE_ELES, 0);
-    prevScoreNos = loadData(STORAGE_KEYS.PREV_SCORE_NOS, 0);
-    prevScoreEles = loadData(STORAGE_KEYS.PREV_SCORE_ELES, 0);
-    isInitialState = loadData(STORAGE_KEYS.IS_INITIAL, true);
-    matchesWonNos = loadData(STORAGE_KEYS.MATCHES_NOS, 0);
-    matchesWonEles = loadData(STORAGE_KEYS.MATCHES_ELES, 0);
-    playerNames = loadData(STORAGE_KEYS.PLAYER_NAMES, []);
-    currentDealerIndex = loadData(STORAGE_KEYS.DEALER_INDEX, 0);
-    if (gameMode === 4) {
-        teamNameNos = loadData(STORAGE_KEYS.TEAM_NAME_NOS, "Nós");
-        teamNameEles = loadData(STORAGE_KEYS.TEAM_NAME_ELES, "Eles");
-    }
-    matchDurationHistory = loadData(STORAGE_KEYS.DURATION_HISTORY, []);
-    isGameEffectivelyOver = (scoreNos >= maxScore || scoreEles >= maxScore);
-}
-function clearSavedGameData() {
-    const keysToClear = Object.values(STORAGE_KEYS).filter(key =>
-        key !== STORAGE_KEYS.THEME && key !== STORAGE_KEYS.SOUND_ON && key !== STORAGE_KEYS.GAME_MODE
-    );
-    keysToClear.forEach(key => localStorage.removeItem(key));
-}
-
-// --- Funções de UI ---
-function updateMainTitle() {
-    if (mainTitleElement) mainTitleElement.textContent = "Marcador Truco Acker";
-}
-function updateFooterCredit() {
-    if (footerTextElement) footerTextElement.textContent = "Desenvolvido por Jacson A Duarte";
-}
-function updateCurrentGameDisplay(teamScored = null, isTruco = false) {
-    if (scoreNosElement) {
-        scoreNosElement.textContent = scoreNos;
-        if (teamScored === 'nos') {
-            scoreNosElement.classList.remove('score-animate');
-            void scoreNosElement.offsetWidth;
-            scoreNosElement.classList.add('score-animate');
-            if (isTruco) {
-                const teamEl = scoreNosElement.closest('.team');
-                if (teamEl) { teamEl.classList.remove('flash-animate-nos'); void teamEl.offsetWidth; teamEl.classList.add('flash-animate-nos'); }
-            }
-        }
-    }
-    if (scoreElesElement) {
-        scoreElesElement.textContent = scoreEles;
-        if (teamScored === 'eles') {
-            scoreElesElement.classList.remove('score-animate');
-            void scoreElesElement.offsetWidth;
-            scoreElesElement.classList.add('score-animate');
-            if (isTruco) {
-                const teamEl = scoreElesElement.closest('.team');
-                if (teamEl) { teamEl.classList.remove('flash-animate-eles'); void teamEl.offsetWidth; teamEl.classList.add('flash-animate-eles'); }
-            }
-        }
-    }
-    if (prevScoreNosElement) prevScoreNosElement.textContent = isInitialState ? '-' : prevScoreNos;
-    if (prevScoreElesElement) prevScoreElesElement.textContent = isInitialState ? '-' : prevScoreEles;
-}
-function updateMatchWinsDisplay() {
-    if (matchWinsNosElement) matchWinsNosElement.textContent = matchesWonNos;
-    if (matchWinsElesElement) matchWinsElesElement.textContent = matchesWonEles;
-}
-function updateDealerDisplay() {
-    if (!dealerNameElement) return;
-    const numExpectedPlayers = gameMode;
-    if (playerNames.length === numExpectedPlayers && playerNames[currentDealerIndex] && playerNames[currentDealerIndex].trim() !== "") {
-        dealerNameElement.textContent = playerNames[currentDealerIndex];
-    } else {
-        dealerNameElement.textContent = `-- Defina os ${numExpectedPlayers} Jogadores --`;
-    }
-}
-function updateScoreSectionTitles() {
-    if (gameMode === 4) {
-        if (teamNameNosElement) teamNameNosElement.textContent = teamNameNos;
-        if (teamNameElesElement) teamNameElesElement.textContent = teamNameEles;
-    } else {
-        if (teamNameNosElement) teamNameNosElement.textContent = playerNames[0] || "Jogador 1";
-        if (teamNameElesElement) teamNameElesElement.textContent = playerNames[1] || "Jogador 2";
-    }
-    updateDurationHistoryDisplay();
-}
-function updateUIBasedOnMode() {
-    if (!dealerSectionElement || !editTeamsButton || !changeGameModeButton || !editPlayersButton || !nextDealerButtonElement) return;
-    dealerSectionElement.classList.remove('hidden');
-    nextDealerButtonElement.classList.remove('hidden');
-    if (gameMode === 4) {
-        editTeamsButton.classList.remove('hidden');
-        editPlayersButton.textContent = "Editar Nomes dos Jogadores (4)";
-        changeGameModeButton.textContent = "Mudar para Modo 2 Jogadores";
-    } else {
-        editTeamsButton.classList.add('hidden');
-        editPlayersButton.textContent = "Editar Nomes dos Jogadores (2)";
-        changeGameModeButton.textContent = "Mudar para Modo 4 Jogadores";
-    }
-    updateScoreSectionTitles();
-    updateDealerDisplay();
-}
-function updateDurationHistoryDisplay() {
-    if (!durationHistoryListElement) return;
-    durationHistoryListElement.innerHTML = '';
-    if (matchDurationHistory.length === 0) {
-        durationHistoryListElement.innerHTML = '<li>Nenhuma partida concluída nesta sessão.</li>';
-        return;
-    }
-    for (let i = matchDurationHistory.length - 1; i >= 0; i--) {
-        const entry = matchDurationHistory[i];
-        const formattedTime = formatTime(entry.duration);
-        const listItem = document.createElement('li');
-        let winnerDisplayName;
-        const entryPlayerNames = entry.playerNames || [];
-        const entryTNameNos = entry.teamNameNos;
-        const entryTNameEles = entry.teamNameEles;
-
-        if (entry.mode === 4) {
-            winnerDisplayName = entry.winner === 'nos' ? (entryTNameNos || "Equipe 1") : (entryTNameEles || "Equipe 2");
-        } else {
-            winnerDisplayName = entry.winner === 'nos' ? (entryPlayerNames[0] || "Jogador 1") : (entryPlayerNames[1] || "Jogador 2");
-        }
-        listItem.textContent = `Partida ${i + 1} (${winnerDisplayName}): ${formattedTime} `;
-        const winnerIcon = document.createElement('span');
-        winnerIcon.classList.add('winner-icon', entry.winner);
-        winnerIcon.textContent = 'V';
-        listItem.appendChild(winnerIcon);
-        durationHistoryListElement.appendChild(listItem);
-    }
-}
-function updateSoundButtonIcon() {
-    if (soundToggleButton) soundToggleButton.textContent = isSoundOn ? '🔊' : '🔇';
-}
-
-function toggleScoreControls(enable) {
-    const allButtons = document.querySelectorAll('.controls button');
-    allButtons.forEach(button => {
-        button.disabled = !enable;
-    });
-}
-
-// --- Sistema de Áudio MP3 (Voz Francisca) ---
-const AUDIO_BASE_PATH = 'audio/';
-
-// Cache de áudio em memória (Blob URLs)
-const audioCache = {};
-
-// Mapa de nomes de jogadores/equipes padrão para seus arquivos MP3 estáticos
-const STATIC_NAME_MAP = {
-    'jogador 1': 'jogador_1', 'jogador 2': 'jogador_2',
-    'jogador 3': 'jogador_3', 'jogador 4': 'jogador_4',
-    'nós': 'equipe_nos', 'eles': 'equipe_eles',
-    'os pato': 'equipe_os_pato', 'os marreco': 'equipe_os_marreco',
-    'os freguês': 'equipe_os_freegues', 'os mão de alface': 'equipe_os_mao_de_alface',
-    'os boca aberta': 'equipe_os_boca_aberta', 'os treme-treme': 'equipe_os_treme_treme',
-    'os pé de cana': 'equipe_os_pe_de_cana', 'os copo furado': 'equipe_os_copo_furado',
-    'os garganta': 'equipe_os_garganta', 'as patroa': 'equipe_as_patroa',
-    'os cunhado': 'equipe_os_cunhado', 'os manja rola': 'equipe_os_manja_rola',
-    'os queima rosca': 'equipe_os_queima_rosca'
-};
-
-// Lista de nomes engraçados de equipes para o seletor
-const FUNNY_TEAM_NAMES = [
-    'Nós', 'Eles', 'Os Pato', 'Os Marreco', 'Os Freguês',
-    'Os Mão de Alface', 'Os Boca Aberta', 'Os Treme-Treme',
-    'Os Pé de Cana', 'Os Copo Furado', 'Os Garganta',
-    'As Patroa', 'Os Cunhado', 'Os Manja Rola', 'Os Queima Rosca'
-];
-
-// Pré-carregar MP3 estáticos na memória
-function preloadStaticAudio() {
-    const staticFiles = [
-        'truco', 'seis', 'nove', 'doze', 'para', 'um_ponto',
-        'mao_de_11', 'decidir_mao_11', 'escurinha', 'jogo_aceito', 'correu',
-        'acao_desfeita', 'nada_desfazer', 'jogo_reiniciado', 'placar_zerado',
-        'som_ativado', 'nomes_atualizados', 'equipes_atualizadas',
-        'nao_desfazer_modo', 'historico_pronto',
-        'embaralhador', 'embaralha', 'proximo_embaralhar',
-        'ganhou_partida', 'ganharam_partida',
-        'modo_2_config', 'modo_4_config', 'modo_alterado_2', 'modo_alterado_4',
-        'jogador_1', 'jogador_2', 'jogador_3', 'jogador_4',
-        'equipe_nos', 'equipe_eles',
-        'equipe_os_pato', 'equipe_os_marreco', 'equipe_os_freegues',
-        'equipe_os_mao_de_alface', 'equipe_os_boca_aberta', 'equipe_os_treme_treme',
-        'equipe_os_pe_de_cana', 'equipe_os_copo_furado', 'equipe_os_garganta',
-        'equipe_as_patroa', 'equipe_os_cunhado', 'equipe_os_manja_rola',
-        'equipe_os_queima_rosca'
-    ];
-    staticFiles.forEach(name => {
-        const audio = new Audio();
-        audio.preload = 'auto';
-        audio.src = `${AUDIO_BASE_PATH}${name}.mp3`;
-        audioCache[name] = audio;
-    });
-}
-
-// --- Geração Dinâmica de Nomes via Cloudflare Worker ---
-// O Worker faz a conexão WebSocket server-side com a API Microsoft Edge TTS
-// (mesmo protocolo do node-edge-tts) e retorna o MP3 com voz Francisca.
-// CONFIGURE SUA URL ABAIXO após fazer deploy do Worker!
-const TTS_WORKER_URL = 'https://small-boat-7942truco-tts.jacsonsax.workers.dev';
-
-// Gera áudio dinâmico para um nome via Cloudflare Worker
-async function generateDynamicNameAudio(name) {
-    const cacheKey = `name_${name.toLowerCase().trim()}`;
-    if (audioCache[cacheKey]) return cacheKey;
-
-    // Verifica se tem no mapa estático
-    const staticKey = STATIC_NAME_MAP[name.toLowerCase().trim()];
-    if (staticKey && audioCache[staticKey]) return staticKey;
-
-    // Verifica no localStorage (cache persistente)
-    try {
-        const cached = localStorage.getItem(`tts_cache_${cacheKey}`);
-        if (cached) {
-            const audio = new Audio(cached);
-            audioCache[cacheKey] = audio;
-            return cacheKey;
-        }
-    } catch (e) { /* Ignora */ }
-
-    // Se não tem Worker configurado, retorna null
-    if (!TTS_WORKER_URL) {
-        console.warn(`⚠️ TTS Worker não configurado. Nome "${name}" sem áudio Francisca.`);
-        return null;
-    }
-
-    // Gera com o Cloudflare Worker!
-    try {
-        console.log(`🎙️ Gerando áudio Francisca para: "${name}" via Worker...`);
-        const response = await fetch(`${TTS_WORKER_URL}/?text=${encodeURIComponent(name)}`);
-        if (!response.ok) {
-            console.warn(`❌ Worker retornou ${response.status} para "${name}"`);
-            return null;
-        }
-        const blob = await response.blob();
-        const dataUrl = await new Promise(resolve => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve(reader.result);
-            reader.readAsDataURL(blob);
-        });
-        // Salva no localStorage para cache persistente (funciona offline depois!)
-        try { localStorage.setItem(`tts_cache_${cacheKey}`, dataUrl); } catch (e) { /* Ignora */ }
-        const audio = new Audio(dataUrl);
-        audioCache[cacheKey] = audio;
-        console.log(`✅ Áudio Francisca gerado e cacheado para: "${name}"`);
-        return cacheKey;
-    } catch (e) {
-        console.warn('Falha ao gerar áudio dinâmico para:', name, e);
-        return null;
-    }
-}
-
-// Pré-gera áudio para todos os nomes atuais de jogadores/equipes
-async function preloadPlayerNameAudios() {
-    const namestoPreload = [...playerNames];
-    if (gameMode === 4) {
-        namestoPreload.push(teamNameNos, teamNameEles);
-    }
-    for (const name of namestoPreload) {
-        if (name && name.trim()) {
-            await generateDynamicNameAudio(name);
-        }
-    }
-}
-
-// Resolve o áudio key para um nome (estático ou dinâmico)
-function getNameAudioKey(name) {
-    if (!name) return null;
-    const lower = name.toLowerCase().trim();
-    const staticKey = STATIC_NAME_MAP[lower];
-    if (staticKey && audioCache[staticKey]) return staticKey;
-    const dynamicKey = `name_${lower}`;
-    if (audioCache[dynamicKey]) return dynamicKey;
-    return null;
-}
-
-// Toca uma sequência de áudios MP3
-let currentAudioPlaying = null;
-function playAudioSequence(keys, callback = null) {
-    if (!isSoundOn) { if (callback) callback(); return; }
-
-    // Cancela áudio anterior
-    if (currentAudioPlaying) {
-        currentAudioPlaying.pause();
-        currentAudioPlaying.currentTime = 0;
-        currentAudioPlaying = null;
-    }
-
-    const validKeys = keys.filter(k => k && audioCache[k]);
-    if (validKeys.length === 0) {
-        if (callback) callback();
-        return;
-    }
-
-    let index = 0;
-    function playNext() {
-        if (index >= validKeys.length) {
-            currentAudioPlaying = null;
-            if (callback) callback();
+        if (navigator.locks?.request) {
+            await navigator.locks.request(SESSION_KEY, { mode: 'exclusive' }, apply);
             return;
         }
-        const key = validKeys[index];
-        const cached = audioCache[key];
-        // Clonar para poder tocar o mesmo áudio sem conflito
-        const audio = cached.cloneNode ? cached.cloneNode() : new Audio(cached.src);
-        currentAudioPlaying = audio;
-        audio.onended = () => { index++; playNext(); };
-        audio.onerror = () => { console.warn('Erro no áudio:', key); index++; playNext(); };
-        audio.play().catch(() => { index++; playNext(); });
+    } catch (error) {
+        if (applied) { console.error('Falha ao atualizar o placar.', error); return; }
     }
-    playNext();
+    try {
+        const database = await openLockDatabase();
+        const transaction = database.transaction('writes', 'readwrite');
+        await new Promise((resolve, reject) => {
+            // The callback is synchronous, inside this exclusive transaction.
+            const request = transaction.objectStore('writes').get(0);
+            request.onsuccess = () => {
+                try { apply(); } catch (error) { reject(error); }
+            };
+            transaction.oncomplete = resolve;
+            transaction.onabort = () => reject(transaction.error);
+        });
+    } catch (error) {
+        if (applied) { console.error('Falha ao atualizar o placar.', error); return; }
+        // Keep the scoreboard usable in private/older browsers that block both APIs.
+        try { apply(); } catch (cause) { console.error('Falha ao atualizar o placar.', cause); }
+    }
 }
 
-// Função wrapper que substitui o antigo speakText
-// Aceita: uma string com o ID do MP3, ou um array de IDs para tocar em sequência
-function speakText(audioKeyOrKeys, cancelPrevious = true, callback = null) {
-    if (!isSoundOn) { if (callback) callback(); return; }
-    const keys = Array.isArray(audioKeyOrKeys) ? audioKeyOrKeys : [audioKeyOrKeys];
-    playAudioSequence(keys, callback);
+function saveState() {
+    try {
+        localStorage.setItem(SESSION_KEY, JSON.stringify(state));
+        canSync = true;
+    } catch {
+        canSync = false;
+    }
+    $('storage-message').hidden = canSync;
 }
 
-// Fallback: fala com voz do navegador se não tiver MP3
-function speakFallback(text, callback = null) {
-    if (!isSoundOn || !('speechSynthesis' in window)) { if (callback) callback(); return; }
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'pt-BR'; utterance.rate = 1.0;
-    if (callback) { utterance.onend = callback; utterance.onerror = () => { if (callback) callback(); }; }
-    if (window.speechSynthesis.speaking) {
-        window.speechSynthesis.cancel();
-        setTimeout(() => window.speechSynthesis.speak(utterance), 50);
-    } else { window.speechSynthesis.speak(utterance); }
+function teamName(team) {
+    return state.mode === 4 ? state.teams[team] : state.players[2][team];
 }
+
+function currentRule() {
+    if (state.round.winner !== null) return { type: 'finished', team: state.round.winner };
+    const onEleven = state.round.score.map(score => score === 11);
+    if (onEleven.every(Boolean)) return { type: 'dark' };
+    if (onEleven.some(Boolean)) return { type: state.round.accepted ? 'accepted' : 'decision', team: onEleven.indexOf(true) };
+    return { type: 'normal' };
+}
+
+function pointVisible(rule, amount) {
+    if (rule === 'dark') return amount === 1;
+    if (rule === 'accepted') return amount === 3;
+    return rule === 'normal';
+}
+
+function roundDuration(round, now = Date.now()) {
+    return round.started === null ? 0 : Math.max(0, (round.ended ?? now) - round.started);
+}
+
 function formatTime(ms) {
-    if (ms === null || ms < 0) return "--:--";
-    let s = Math.floor(ms / 1000), h = Math.floor(s / 3600);
-    s %= 3600; let m = Math.floor(s / 60); s %= 60;
-    return `${h > 0 ? String(h).padStart(2, '0') + ':' : ''}${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    const seconds = Math.floor(ms / 1000);
+    const parts = [Math.floor(seconds / 60), seconds % 60];
+    return parts.map(value => String(value).padStart(2, '0')).join(':');
 }
-function startTimer() {
-    stopTimer(); gameStartTime = Date.now();
-    if (currentTimerElement) currentTimerElement.textContent = formatTime(0);
-    timerIntervalId = setInterval(() => {
-        if (gameStartTime && currentTimerElement) currentTimerElement.textContent = formatTime(Date.now() - gameStartTime);
-        else { clearInterval(timerIntervalId); timerIntervalId = null; }
-    }, 1000);
-    requestWakeLock();
-}
-function stopTimer() {
-    let d = null; if (gameStartTime) d = Date.now() - gameStartTime;
-    if (timerIntervalId) { clearInterval(timerIntervalId); timerIntervalId = null; }
-    gameStartTime = null; releaseWakeLock(); return d;
-}
-function resetCurrentTimerDisplay() { stopTimer(); if (currentTimerElement) currentTimerElement.textContent = formatTime(0); }
 
-// --- Wake Lock API e Audio Unlock ---
-async function requestWakeLock() {
-    if ('wakeLock' in navigator) try { if (!wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => wakeLock = null); } } catch (e) { wakeLock = null; }
+function tick() {
+    const value = formatTime(roundDuration(state.round));
+    const timer = $('current-timer-display');
+    if (timer.textContent !== value) timer.textContent = value;
+    if (!$('hand-decision').hidden && $('accept-hand').disabled && !handDecisionLocked()) renderRules();
 }
-async function releaseWakeLock() { if (wakeLock) try { await wakeLock.release(); } catch (e) { /*Ignora*/ } finally { wakeLock = null; } }
-document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && gameStartTime) await requestWakeLock(); });
 
-let isAudioUnlocked = false;
-document.addEventListener('click', async () => {
-    if (!isAudioUnlocked && isSoundOn) {
-        try {
-            const silentAudio = new Audio();
-            silentAudio.volume = 0;
-            await silentAudio.play().catch(() => { });
-            isAudioUnlocked = true;
-        } catch (e) { /* Ignora */ }
+function handDecisionLocked() {
+    return Date.now() < state.round.decisionAvailableAt;
+}
+
+function render() {
+    const { score, previous, dealer, winner } = state.round;
+    for (let team = 0; team < 2; team++) {
+        teamTitles[team].textContent = teamName(team);
+        scores[team].textContent = score[team];
+        matchWins[team].textContent = state.wins[team];
     }
-    if (gameStartTime && !wakeLock && ('wakeLock' in navigator)) {
-        await requestWakeLock();
+    $('match-wins-display').setAttribute('aria-label', teamName(0) + ' ' + state.wins[0] + ', ' + teamName(1) + ' ' + state.wins[1]);
+    $('current-dealer-name').textContent = state.players[state.mode][dealer];
+    $('undo-button').disabled = state.undo.length === 0;
+    $('correct-score-btn').hidden = winner !== null;
+    $('new-game-btn').hidden = winner === null;
+    $('prev-score-display').textContent = previous ? previous.join(' × ') : '—';
+    const audit = $('score-audit');
+    audit.hidden = !state.round.lastCorrection;
+    audit.textContent = state.round.lastCorrection ?? '';
+    $('edit-teams-btn').hidden = state.mode === 2;
+    $('change-game-mode-btn').textContent = 'Trocar para ' + (state.mode === 4 ? '2' : '4') + ' jogadores';
+    renderRules();
+    renderHistory();
+    renderSettings();
+    tick();
+    syncWakeLock();
+}
+
+function renderRules() {
+    const rule = currentRule();
+    $('rule-banner').hidden = rule.type === 'normal';
+    $('hand-decision').hidden = rule.type !== 'decision';
+    const decisionLocked = rule.type === 'decision' && handDecisionLocked();
+    $('accept-hand').disabled = decisionLocked;
+    $('decline-hand').disabled = decisionLocked;
+    $('next-dealer-btn').disabled = ['finished', 'accepted'].includes(rule.type) || decisionLocked;
+    const title = $('rule-title');
+    const description = $('rule-description');
+    if (rule.type === 'finished') {
+        title.textContent = 'Vitória · ' + teamName(rule.team);
+        description.textContent = 'Confira o placar ou inicie a próxima partida.';
+    } else if (rule.type === 'dark') {
+        title.textContent = '11 a 11 · Escurinha ou Escurona';
+        description.textContent = '11 a 11. A mão vale um ponto, sem truco.';
+    } else if (rule.type === 'accepted') {
+        title.textContent = 'Mão de 11 aceita';
+        description.textContent = 'Marque três pontos para quem vencer a mão.';
+    } else if (rule.type === 'decision') {
+        title.textContent = 'Mão de 11 · ' + teamName(rule.team);
+        description.textContent = decisionLocked ? 'Ponto registrado. Aguarde a próxima decisão.'
+            : 'Se correr, 1 ponto para ' + teamName(1 - rule.team) + '.';
+    }
+    for (const group of scoreGroups) {
+        group.dataset.single = String(rule.type === 'dark' || rule.type === 'accepted');
+        group.hidden = rule.type === 'decision' || rule.type === 'finished';
+    }
+    for (const button of scoreButtons) {
+        const team = Number(button.dataset.team);
+        const amount = Number(button.dataset.amount);
+        button.hidden = !pointVisible(rule.type, amount);
+        button.disabled = amount < 0 && state.round.score[team] === 0;
+        button.setAttribute('aria-label', (amount < 0 ? 'Tirar 1 ponto de ' : 'Dar ' + amount + (amount === 1 ? ' ponto para ' : ' pontos para ')) + teamName(team));
+    }
+}
+
+function matchScore(entry) {
+    return entry.sides.map(({ name }, index) => name + ' ' + entry.score[index]).join(' × ');
+}
+
+function currentSides() {
+    const players = state.players[state.mode];
+    return [0, 1].map(team => ({
+        name: teamName(team),
+        players: players.filter((_name, index) => index % 2 === team),
+    }));
+}
+
+function renderHistory() {
+    const list = $('duration-history-list');
+    if (list.dataset.historyCount === String(state.history.length) && list.dataset.latest === JSON.stringify(state.history.at(-1))) return;
+    list.dataset.historyCount = state.history.length;
+    list.dataset.latest = JSON.stringify(state.history.at(-1));
+    $('history-count').textContent = state.history.length ? '· ' + state.history.length : '';
+    $('empty-history').hidden = state.history.length > 0;
+    const entries = document.createDocumentFragment();
+    for (const entry of [...state.history].reverse()) {
+        const item = document.createElement('li');
+        const result = document.createElement('strong');
+        result.textContent = entry.score && entry.sides ? matchScore(entry) : entry.name + ' venceu';
+        const details = document.createElement('span');
+        details.className = 'muted';
+        details.textContent = [
+            entry.score && entry.sides ? 'Vitória de ' + entry.name : 'Placar final indisponível',
+            formatTime(entry.duration), entry.mode + ' jogadores',
+        ].join(' · ');
+        item.append(result, details);
+        entries.append(item);
+    }
+    list.replaceChildren(entries);
+}
+
+function renderSettings() {
+    const { theme, sound, largeText } = state.settings;
+    document.body.classList.toggle('light-theme', theme === 'light');
+    document.documentElement.dataset.largeText = String(largeText);
+    $('theme-color-meta').content = theme === 'light' ? '#edf1f6' : '#10161d';
+    $('sound-toggle-btn').setAttribute('aria-pressed', String(sound));
+    $('theme-toggle-btn').textContent = theme === 'dark' ? 'Tema claro' : 'Tema escuro';
+    $('size-toggle-btn').setAttribute('aria-pressed', String(largeText));
+    $('size-toggle-btn').lastChild.textContent = largeText ? ' Voltar ao texto padrão' : ' Texto maior';
+}
+
+function postStatus(message) {
+    const hint = $('rule-banner').hidden || currentRule().type === 'finished'
+        ? '' : ' ' + $('rule-title').textContent + '. ' + $('rule-description').textContent;
+    $('game-message').textContent = message + ' Placar ' + state.round.score.join(' a ') + '.' + hint;
+}
+
+function commit(message, audio = [], sentence = message, correction = null) {
+    const trigger = document.activeElement;
+    saveState();
+    render();
+    if (trigger?.matches('.controls button, #hand-decision button') &&
+        (trigger.disabled || !trigger.getClientRects().length)) {
+        const rule = currentRule();
+        if (rule.type === 'finished') $('new-game-btn').focus();
+        else if (rule.type === 'decision') {
+            $(handDecisionLocked() ? 'undo-button' : 'accept-hand').focus();
+        }
+        else scoreButtons.find(button => !button.disabled && !button.hidden)?.focus();
+    }
+    postStatus(message);
+    if (correction) void announcePriority(correction.audio, correction.speech);
+    else if (state.settings.sound) void announce(audio, sentence);
+}
+
+function snapshot() {
+    state.undo.push({
+        round: { ...state.round },
+        wins: [...state.wins],
+        historyLength: state.history.length,
+    });
+    if (state.undo.length > UNDO_LIMIT) state.undo.splice(0, state.undo.length - UNDO_LIMIT);
+}
+
+function nextDealer() {
+    state.round.dealer = (state.round.dealer + 1) % state.mode;
+}
+
+function dealerAudio(manual = false) {
+    const index = state.round.dealer;
+    const name = state.players[state.mode][index];
+    const cue = manual ? 'proximo_embaralhar' : 'embaralhador';
+    const ending = manual ? 'proxima_vez_de_embaralhar' : 'vez_de_embaralhar';
+    return nicknamePhrase(name, cue, [...voiceFor(name, 'jogador_' + (index + 1)), ending]);
+}
+
+function teamAudio(team) {
+    const fallback = state.mode === 4 ? (team === 0 ? 'equipe_nos' : 'equipe_eles') : 'jogador_' + (team + 1);
+    return voiceFor(teamName(team), fallback);
+}
+
+const SPOKEN_NUMBERS = ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze', 'doze'];
+const numberClip = number => 'correcao/pontos_' + number;
+
+// Changes that could go unnoticed at the table are announced even with the
+// game sound off, always with the recorded Francisca voice.
+const recordedOnly = keys => keys.map(key => typeof key === 'object' ? key.fallback : key);
+const spokenScore = score => score.map(n => SPOKEN_NUMBERS[n]).join(' a ');
+function scoreNow(message, after, lead, leadSpeech) {
+    return { message, speech: 'Atenção. ' + leadSpeech + ' Placar agora: ' + spokenScore(after) + '.',
+        audio: [...lead, 'correcao/placar_agora', numberClip(after[0]), 'correcao/a', numberClip(after[1])] };
+}
+function announcedChange(message, before, after, lead = [], leadSpeech = '') {
+    const changed = before.some((points, team) => points !== after[team]);
+    const speech = ['Atenção.', leadSpeech, changed ? 'Placar corrigido de ' + before.map(n => SPOKEN_NUMBERS[n]).join(' a ') +
+        ' para ' + after.map(n => SPOKEN_NUMBERS[n]).join(' a ') + '.' : ''].filter(Boolean).join(' ');
+    const audio = [...lead, ...(changed ? ['correcao/placar_corrigido_de', numberClip(before[0]), 'correcao/a', numberClip(before[1]),
+        'correcao/para', numberClip(after[0]), 'correcao/a', numberClip(after[1])] : [])];
+    return { message, speech, audio };
+}
+
+function scorePoint(team, amount, ran = false) {
+    const round = state.round;
+    const now = Date.now();
+    if (amount > 0 && round.started === null) round.started = now;
+    round.previous = round.score;
+    round.score = round.score.map((value, index) => index === team ? Math.min(MAX_SCORE, value + amount) : value);
+    round.decisionAvailableAt = ran && round.score[team] < 11 ? now + HAND_TAP_DELAY : 0;
+    round.accepted = false;
+    if (amount > 0) nextDealer();
+    let audio = ran ? ['correu'] : [];
+    if (!ran && amount > 0) {
+        const cue = POINTS_AUDIO[amount];
+        audio = nicknamePhrase(teamName(team), cue, [cue, 'para', ...teamAudio(team)]);
+    }
+    if (round.score[team] === MAX_SCORE) {
+        finishRound(team, now);
+        return;
+    }
+    const rule = currentRule();
+    if (rule.type === 'dark') audio.push('escurinha');
+    else if (rule.type === 'decision') audio.push('mao_de_11', ...teamAudio(rule.team), 'decidir_mao_11');
+    else if (!ran && amount > 0) audio = [...audio, ...dealerAudio()];
+    if (amount < 0) {
+        const removed = 'Menos 1 ponto para ' + teamName(team) + ': ' + round.previous.join(' a ') + ' para ' + round.score.join(' a ') + '.';
+        round.lastCorrection = removed;
+        const correction = scoreNow(removed, round.score,
+            ['correcao/menos_um_ponto_para', ...recordedOnly(teamAudio(team))], 'Menos um ponto para ' + teamName(team) + '.');
+        commit(removed, [], undefined, correction);
+        return;
+    }
+    const message = ran ? teamName(team) + ' ganhou um ponto porque o adversário correu.' : 'Placar atualizado.';
+    const points = amount === 1 ? 'Um ponto' : amount + ' pontos';
+    const action = ran ? message : points + ' para ' + teamName(team) + '.';
+    const next = rule.type === 'decision' ? 'Mão de onze. ' + teamName(rule.team) + ' decide se aceita ou corre.'
+        : rule.type === 'dark' ? 'Escurinha.' : state.players[state.mode][round.dealer] + ' é quem embaralha.';
+    commit(message, audio, action + ' ' + next);
+}
+
+function finishRound(team, now, correction = null) {
+    const round = state.round;
+    round.winner = team;
+    round.ended = now;
+    state.wins[team]++;
+    state.history.push({
+        winner: team, name: teamName(team), mode: state.mode, duration: roundDuration(round, now),
+        score: [...round.score], sides: currentSides(),
+    });
+    const victory = state.mode === 4 ? 'ganharam_partida' : 'ganhou_partida';
+    const message = 'Vitória de ' + teamName(team) + '.';
+    const audio = nicknamePhrase(teamName(team), 'ganhou_partida', [...teamAudio(team), victory]);
+    if (correction && state.settings.sound) correction.audio.push(...audio);
+    commit(correction ? correction.message + ' ' + message : message, audio, undefined, correction);
+}
+
+function openScoreCorrection() {
+    syncState();
+    if (state.round.winner !== null) return;
+    correctionVersion = JSON.stringify([state.mode, state.round]);
+    for (const team of [0, 1]) {
+        $('correct-label-' + team).textContent = teamName(team);
+        $('correct-score-' + team).value = state.round.score[team];
+    }
+    setNotice('correction-message', '');
+    $('score-correction').showModal();
+}
+
+function correctScore() {
+    if (!$('score-correction').open) return;
+    if (correctionVersion !== JSON.stringify([state.mode, state.round])) {
+        setNotice('correction-message', 'O placar mudou. Feche e abra a correção de novo.');
+        return;
+    }
+    const score = [0, 1].map(team => $('correct-score-' + team).valueAsNumber);
+    if (score.some(points => !Number.isInteger(points) || points < 0 || points > MAX_SCORE) ||
+        score.every(points => points === MAX_SCORE)) {
+        setNotice('correction-message', 'Use de 0 a 12 pontos. Apenas um lado pode chegar a 12.');
+        return;
+    }
+    $('score-correction').close();
+    const round = state.round;
+    if (score.every((points, team) => points === round.score[team])) return;
+    snapshot();
+    lastScoreTap.clear();
+    const before = round.score;
+    const correction = announcedChange('Placar corrigido de ' + before.join(' a ') + ' para ' + score.join(' a ') + '.', before, score);
+    round.lastCorrection = correction.message;
+    round.previous = before;
+    round.score = score;
+    round.accepted = false;
+    round.decisionAvailableAt = 0;
+    const now = Date.now();
+    if (round.started === null && score.some(Boolean)) round.started = now;
+    const winner = score.indexOf(MAX_SCORE);
+    if (winner !== -1) {
+        finishRound(winner, now, correction);
+        $('new-game-btn').focus();
+    } else {
+        commit(correction.message, [], undefined, correction);
+    }
+}
+
+function changeScore(team, amount, tappedAt) {
+    if (!pointVisible(currentRule().type, amount) || state.round.score[team] + amount < 0) return;
+    const control = team + ':' + amount;
+    if (tappedAt - (lastScoreTap.get(control) ?? -Infinity) < SCORE_REPEAT_DELAY) return;
+    lastScoreTap.set(control, tappedAt);
+    snapshot();
+    scorePoint(team, amount);
+}
+
+function decideHand(accept) {
+    const rule = currentRule();
+    if (rule.type !== 'decision' || handDecisionLocked()) return;
+    snapshot();
+    if (accept) {
+        state.round.accepted = true;
+        commit('Mão de onze aceita. A mão vale três pontos.', ['jogo_aceito']);
+        scoreGroups[rule.team].querySelector('[data-amount="3"]').focus();
+    } else {
+        scorePoint(1 - rule.team, 1, true);
+    }
+}
+
+function undo() {
+    const previous = state.undo.pop();
+    if (!previous) return;
+    lastScoreTap.clear();
+    const before = state.round.score;
+    state.round = { ...previous.round };
+    delete state.round.waitingForNextHand;
+    state.wins = previous.wins;
+    state.history.length = previous.historyLength;
+    const after = state.round.score;
+    const changed = before.some((points, team) => points !== after[team]);
+    const message = changed ? 'Ação desfeita: placar de ' + before.join(' a ') + ' para ' + after.join(' a ') + '.' : 'Ação desfeita.';
+    if (changed) state.round.lastCorrection = message;
+    commit(message, [], undefined, changed ? scoreNow(message, after, ['acao_desfeita_atencao'], 'Ação desfeita.')
+        : { message, audio: ['acao_desfeita_atencao'], speech: 'Atenção. Ação desfeita.' });
+    if (!state.undo.length) {
+        if (currentRule().type === 'decision' && !handDecisionLocked()) $('accept-hand').focus();
+        else $('correct-score-btn').focus();
+    }
+}
+
+function nextGame() {
+    if (state.round.winner === null) return;
+    snapshot();
+    lastScoreTap.clear();
+    state.round = newRound(state.round.dealer);
+    commit('Nova partida. Placar zerado. ' + state.players[state.mode][state.round.dealer] + ' é quem embaralha.',
+        ['nova_partida', ...dealerAudio()]);
+    scoreButtons[0].focus();
+}
+
+async function syncWakeLock() {
+    if (!('wakeLock' in navigator)) return;
+    const active = state.round.started !== null && state.round.winner === null && document.visibilityState === 'visible';
+    if (!active && wakeLock) {
+        void wakeLock.release().catch(() => {});
+        wakeLock = null;
+    } else if (active && !wakeLock && !wakeRequest) {
+        wakeRequest = true;
+        try {
+            const lock = await navigator.wakeLock.request('screen');
+            if (state.round.started === null || state.round.winner !== null || document.visibilityState !== 'visible') {
+                await lock.release();
+            } else {
+                wakeLock = lock;
+                lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; }, { once: true });
+            }
+        } catch {
+            // O placar funciona em navegadores que não permitem manter a tela ativa.
+        } finally {
+            wakeRequest = false;
+        }
+    }
+}
+
+function setNotice(id, message) {
+    const notice = $(id);
+    notice.textContent = message;
+    notice.hidden = !message;
+}
+
+const normalize = name => name.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR').trim();
+
+function nameField(value, label, fallback, options) {
+    const field = document.createElement('div');
+    field.className = 'name-field';
+    const input = document.createElement('input');
+    input.id = 'edit-name-' + fallback;
+    input.name = fallback;
+    input.type = 'text';
+    input.maxLength = 48;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.value = value;
+    const caption = document.createElement('label');
+    caption.htmlFor = input.id;
+    caption.textContent = label;
+    const row = document.createElement('div');
+    row.className = 'name-input-row';
+    const preview = document.createElement('button');
+    preview.type = 'button';
+    preview.textContent = 'Ouvir';
+    preview.setAttribute('aria-label', 'Ouvir nome de ' + label.toLowerCase());
+    preview.addEventListener('click', async () => {
+        const spoken = fallback.startsWith('jogador') ? label : fallback === 'nos' ? 'Nós' : 'Eles';
+        const name = input.value.trim() || spoken;
+        const keys = voiceFor(name, voiceFor(spoken)[0]);
+        const custom = typeof keys[0] === 'object';
+        const notice = localBrazilianVoice() ? 'Este nome usa a voz brasileira do aparelho.'
+            : 'Sem gravação ou voz brasileira local. A Francisca diz “' + spoken + '”.';
+        setNotice('name-message', custom ? notice : '');
+        if (!await announce(keys, name)) {
+            setNotice('name-message', 'Áudio indisponível. Abra uma vez com internet para preparar a voz.');
+        }
+    });
+    row.append(input, preview);
+    const suggestions = document.createElement('div');
+    suggestions.className = 'suggestions';
+    suggestions.hidden = true;
+    const noMatch = document.createElement('p');
+    noMatch.className = 'notice';
+    noMatch.textContent = 'Sem sugestões. Você pode salvar o nome digitado.';
+    noMatch.hidden = true;
+    function updateSuggestions(showDefaults) {
+        const query = normalize(input.value);
+        const hits = [[], [], []];
+        for (const name of options) {
+            const option = normalize(name);
+            if (option === query) hits[0].push(name);
+            else if (option.startsWith(query)) hits[1].push(name);
+            else if (query.length >= 3 && option.includes(query)) hits[2].push(name);
+        }
+        const matches = (showDefaults ? options : hits.flat()).slice(0, 6);
+        const buttons = matches.map(name => {
+            const option = document.createElement('button');
+            option.type = 'button';
+            option.textContent = name;
+            option.addEventListener('click', () => {
+                input.value = name;
+                input.focus();
+                suggestions.hidden = true;
+                noMatch.hidden = true;
+                setNotice('name-message', '');
+            });
+            return option;
+        });
+        suggestions.replaceChildren(...buttons);
+        suggestions.hidden = !buttons.length;
+        noMatch.hidden = !query || buttons.length > 0;
+    }
+    input.addEventListener('focus', () => {
+        // Collapsing on blur moves Save between pointerdown and click.
+        for (const previous of $('name-fields').querySelectorAll('.suggestions, .notice')) {
+            if (!field.contains(previous)) previous.hidden = true;
+        }
+        const isDefault = /^Jogador [1-4]$/.test(input.value) || defaultTeams.includes(input.value);
+        if (isDefault) input.select();
+        updateSuggestions(isDefault);
+    });
+    input.addEventListener('input', () => {
+        updateSuggestions(false);
+        setNotice('name-message', '');
+    });
+    field.append(caption, row, suggestions, noMatch);
+    return field;
+}
+
+function playerFields(mode) {
+    return state.players[mode].map((name, index) => {
+        const field = nameField(name, 'Jogador ' + (index + 1), 'jogador' + (index + 1), NAME_LABELS);
+        if (mode === 4) field.querySelector('label').append(' · ' + state.teams[index % 2]);
+        return field;
+    });
+}
+
+// On first use the players also choose between pairs and a two-person game.
+function modeChoice() {
+    const group = document.createElement('div');
+    group.className = 'mode-choice';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Quantos jogadores');
+    for (const mode of [4, 2]) {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.dataset.mode = mode;
+        option.textContent = mode === 4 ? '4 jogadores (duplas)' : '2 jogadores';
+        option.setAttribute('aria-pressed', String(mode === nameEdit.mode));
+        option.addEventListener('click', () => {
+            if (nameEdit.mode === mode) return;
+            nameEdit.mode = mode;
+            for (const other of group.children) other.setAttribute('aria-pressed', String(Number(other.dataset.mode) === mode));
+            $('name-fields').replaceChildren(...playerFields(mode));
+            setNotice('name-message', '');
+        });
+        group.append(option);
+    }
+    return group;
+}
+
+function openNames(teams, firstUse = false) {
+    syncState();
+    if (teams && state.mode !== 4) return;
+    nameEdit = { teams, mode: state.mode, startMode: state.mode, firstUse };
+    $('names-form').querySelector('.mode-choice')?.remove();
+    if (firstUse) $('name-fields').before(modeChoice());
+    $('names-title').textContent = firstUse ? 'Quem vai jogar?' : teams ? 'Editar equipes' : 'Editar jogadores';
+    $('names-title').toggleAttribute('autofocus', firstUse);
+    $('names-close').hidden = firstUse;
+    $('names-cancel').hidden = firstUse;
+    $('names-submit').textContent = firstUse ? 'Começar partida' : 'Salvar';
+    $('names-help').textContent = teams
+        ? 'Escolha um nome com voz ou digite o apelido da dupla.'
+        : firstUse ? 'Digite para buscar um nome ou comece com os nomes preenchidos.'
+        : 'Digite para buscar um nome com gravação ou escreva um nome novo.';
+    if (!teams) $('names-help').textContent += ' Escreva na ordem da mesa, indo para a direita: o embaralhador passa nessa ordem.';
+    setNotice('name-message', '');
+    const fields = teams
+        ? state.teams.map((name, index) => nameField(name, 'Equipe ' + (index + 1), index === 0 ? 'nos' : 'eles', TEAM_LABELS))
+        : playerFields(state.mode);
+    $('name-fields').replaceChildren(...fields);
+    $('names-dialog').returnValue = '';
+    $('names-dialog').showModal();
+}
+
+function saveNames() {
+    if (!$('names-dialog').open) return;
+    if (state.mode !== nameEdit.startMode) {
+        $('names-dialog').close();
+        setNotice('options-message', 'O modo mudou em outra aba. Abra a edição novamente.');
+        return;
+    }
+    if (nameEdit.mode !== state.mode && nameEdit.firstUse) {
+        lastScoreTap.clear();
+        state.mode = nameEdit.mode;
+        state.round = newRound();
+        state.wins = [0, 0];
+        state.undo = [];
+    }
+    const fallback = nameEdit.teams ? defaultTeams : defaults(state.mode);
+    const names = [...$('name-fields').querySelectorAll('input')].map((input, index) => input.value.trim() || fallback[index]);
+    if (nameEdit.teams) state.teams = names;
+    else state.players[state.mode] = names;
+    state.setupDone = true;
+    const audio = nameEdit.firstUse ? [] : [nameEdit.teams ? 'equipes_atualizadas' : 'nomes_atualizados'];
+    stopAudio();
+    $('names-dialog').close('saved');
+    $('first-tip').hidden = !nameEdit.firstUse;
+    commit(nameEdit.firstUse ? 'Partida pronta para começar.' : 'Nomes atualizados.', audio);
+    $('options-dialog').close();
+    $('options-btn').focus();
+}
+
+function restartMatch() {
+    if (!confirm('Reiniciar esta partida? As vitórias e o histórico serão mantidos.')) return;
+    void withScoreboardWrite(() => {
+        lastScoreTap.clear();
+        const before = state.round.score;
+        state.round = newRound(state.round.dealer);
+        state.undo = [];
+        const message = 'Partida reiniciada.' + (before.some(Boolean) ? ' Placar de ' + before.join(' a ') + ' para 0 a 0.' : '');
+        commit(message, [], undefined, { message, audio: ['partida_reiniciada'], speech: 'Atenção. Partida reiniciada.' });
+        $('options-dialog').close();
+    });
+}
+
+function resetAll() {
+    if (!confirm('Zerar pontos, vitórias e histórico deste aparelho? Os nomes e as opções serão mantidos.')) return;
+    void withScoreboardWrite(() => {
+        lastScoreTap.clear();
+        state.round = newRound();
+        state.wins = [0, 0];
+        state.history = [];
+        state.undo = [];
+        const message = 'Placar, vitórias e histórico zerados.';
+        commit(message, [], undefined, { message, audio: ['tudo_zerado'], speech: 'Atenção. Placar, vitórias e histórico zerados.' });
+        $('options-dialog').close();
+    });
+}
+
+function changeMode() {
+    syncState();
+    const nextMode = state.mode === 4 ? 2 : 4;
+    if (!confirm('Jogar com ' + nextMode + ' jogadores? A partida atual e as vitórias serão zeradas. O histórico será mantido.')) return;
+    void withScoreboardWrite(() => {
+        if (state.mode === nextMode) return;
+        lastScoreTap.clear();
+        state.mode = nextMode;
+        state.round = newRound();
+        state.wins = [0, 0];
+        state.undo = [];
+        const message = 'Modo de ' + nextMode + ' jogadores. Placar e vitórias zerados. Confira os nomes.';
+        commit(message, [], undefined, { message, audio: ['modo_alterado_' + nextMode],
+            speech: 'Atenção. Modo alterado para ' + (nextMode === 2 ? 'dois' : 'quatro') + ' jogadores. Configure os nomes.' });
+        $('options-dialog').close();
+        openNames(false);
+    });
+}
+
+function historyText(limit, forWhatsApp = false) {
+    syncState();
+    const bold = value => forWhatsApp ? '*' + value.replaceAll('*', '∗') + '*' : value;
+    const first = Math.max(0, state.history.length - limit);
+    const entries = state.history.slice(first);
+    const sides = currentSides();
+    const lineup = teams => teams.map(({ name, players }) => bold(name) + ' — ' + players.join(' e '));
+    const wins = sides.map(({ name }, index) => name + ' ' + state.wins[index]).join(' × ');
+    const lines = [bold('Truco Acker'), '', bold('Partidas ganhas'), wins];
+    if (state.round.winner === null && state.round.started !== null) {
+        lines.push('', bold('Placar em andamento'), matchScore({ sides, score: state.round.score }));
+    }
+    if (state.mode === 4) lines.push('', bold('Duplas atuais'), ...lineup(sides));
+    if (entries.length) {
+        lines.push('', bold(first ? 'Últimas ' + entries.length + ' partidas' : 'Partidas concluídas'));
+        for (const [index, entry] of entries.entries()) {
+            lines.push('', bold('Partida ' + (first + index + 1)));
+            if (entry.score && entry.sides) lines.push(bold(matchScore(entry)));
+            lines.push(entry.name + ' venceu · ' + formatTime(entry.duration) + ' · ' + entry.mode + ' jogadores');
+            if (!entry.score) lines.push('Placar final indisponível');
+            if (entry.mode === 4 && entry.sides) lines.push(...lineup(entry.sides));
+        }
+    }
+    return lines.join('\n');
+}
+
+function openInfo(title, ...children) {
+    $('info-title').textContent = title;
+    const content = $('info-content');
+    content.replaceChildren();
+    for (const child of children) {
+        if (typeof child === 'string') {
+            const paragraph = document.createElement('p');
+            paragraph.textContent = child;
+            content.append(paragraph);
+        } else {
+            content.append(child);
+        }
+    }
+    $('info-dialog').showModal();
+}
+
+async function copyText(text, messageId, success) {
+    try {
+        await navigator.clipboard.writeText(text);
+        setNotice(messageId, success);
+    } catch {
+        const field = document.createElement('textarea');
+        field.value = text;
+        field.readOnly = true;
+        field.rows = 6;
+        field.setAttribute('aria-label', 'Texto para copiar');
+        openInfo('Copiar', 'Selecione e copie o texto.', field);
+        field.focus();
+        field.select();
+    }
+}
+
+const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.ackerss.trucoacker';
+
+async function shareApp() {
+    const url = new URL('.', location.href).href;
+    const text = 'Truco Acker, marcador de truco com voz.\nAndroid (Play Store): ' + PLAY_STORE_URL +
+        '\nNo navegador ou iPhone: ' + url;
+    if (navigator.share) {
+        try {
+            await navigator.share({ title: 'Truco Acker', text });
+            return;
+        } catch (error) {
+            if (error.name === 'AbortError') return;
+        }
+    }
+    await copyText(text, 'options-message', 'Links do Truco Acker copiados.');
+}
+
+async function installApp() {
+    if (installPrompt) {
+        const prompt = installPrompt;
+        installPrompt = null;
+        await prompt.prompt();
+        return;
+    }
+    openInfo('Instalar o Truco Acker',
+        'No Android, abra no Chrome e use o menu ⋮ para instalar ou adicionar à tela inicial.',
+        'No iPhone, abra no Safari e escolha Compartilhar → Adicionar à Tela de Início → Abrir como App da Web.',
+        'Abra uma vez com internet para preparar o placar e as vozes para jogar offline.');
+}
+
+document.querySelector('.teams').addEventListener('click', event => {
+    const button = event.target.closest('button[data-amount]');
+    if (button) {
+        $('first-tip').hidden = true;
+        const tappedAt = performance.now();
+        void withScoreboardWrite(() => changeScore(Number(button.dataset.team), Number(button.dataset.amount), tappedAt));
     }
 });
 
-// --- Gerenciamento de Nomes ---
-function getPlayerNames(isModeChangeOrInitialSetup = false) {
-    const oldPlayerNames = [...playerNames];
-    const numPlayersToDefine = gameMode;
-    const newPlayerNames = [];
-    let msgAction = isModeChangeOrInitialSetup ? `Definindo jogadores para o modo de ${numPlayersToDefine} jogadores:` : `Editando nomes dos jogadores (${numPlayersToDefine}):`;
-    // Não mostra alerta se for apenas para inicializar a voz
-    if (!(isModeChangeOrInitialSetup && playerNames.length === numPlayersToDefine && playerNames.every(name => name.startsWith("Jogador ")))) {
-        alert(msgAction);
-    }
-
-
-    for (let i = 0; i < numPlayersToDefine; i++) {
-        let defaultNameSuggestion = `Jogador ${i + 1}`;
-        let currentNameForPrompt = (oldPlayerNames[i] && !isModeChangeOrInitialSetup && oldPlayerNames.length === numPlayersToDefine) ? oldPlayerNames[i] : defaultNameSuggestion;
-        let playerName = prompt(`Nome do Jogador ${i + 1}:`, currentNameForPrompt);
-
-        if (playerName === null) {
-            if (isModeChangeOrInitialSetup || oldPlayerNames.length !== numPlayersToDefine || !oldPlayerNames.every(name => name && name.trim() !== "")) {
-                playerNames = Array(numPlayersToDefine).fill(null).map((_, j) => `Jogador ${j + 1}`);
-                if (!(isModeChangeOrInitialSetup && playerNames.length === numPlayersToDefine && playerNames.every(name => name.startsWith("Jogador ")))) {
-                    alert("Configuração cancelada/inválida. Usando nomes padrão.");
-                }
-            } else {
-                playerNames = oldPlayerNames;
-                if (!(isModeChangeOrInitialSetup && playerNames.length === numPlayersToDefine && playerNames.every(name => name.startsWith("Jogador ")))) {
-                    alert("Edição cancelada. Nomes anteriores mantidos.");
-                }
-            }
-            updateScoreSectionTitles(); updateDealerDisplay(); return;
-        }
-        newPlayerNames.push(playerName.trim() === "" ? defaultNameSuggestion : playerName.trim());
-    }
-    playerNames = newPlayerNames;
-    updateScoreSectionTitles();
-
-    if (isModeChangeOrInitialSetup) currentDealerIndex = 0;
-    saveData(STORAGE_KEYS.PLAYER_NAMES, playerNames);
-    saveData(STORAGE_KEYS.DEALER_INDEX, currentDealerIndex);
-    updateDealerDisplay();
-
-    // Só fala se não for a inicialização silenciosa da voz
-    if (!(isModeChangeOrInitialSetup && playerNames.length === numPlayersToDefine && playerNames.every(name => name.startsWith("Jogador ")))) {
-        if (isModeChangeOrInitialSetup) {
-            const modeKey = gameMode === 2 ? 'modo_2_config' : 'modo_4_config';
-            const dealerKey = getNameAudioKey(playerNames[currentDealerIndex]);
-            speakText([modeKey, dealerKey, 'embaralha'].filter(Boolean), true);
-        } else {
-            speakText('nomes_atualizados');
-        }
-    }
-    // Pré-carrega áudio dos nomes digitados
-    preloadPlayerNameAudios();
-
-
-    if (isModeChangeOrInitialSetup && !gameStartTime && playerNames.length === numPlayersToDefine) {
-        startTimer();
-    }
+for (const button of document.querySelectorAll('.close-dialog')) {
+    button.addEventListener('click', () => button.closest('dialog').close());
 }
+$('names-dialog').addEventListener('close', event => {
+    if (event.currentTarget.returnValue !== 'saved') stopAudio();
+});
+$('names-dialog').addEventListener('cancel', event => {
+    if (nameEdit?.firstUse) event.preventDefault();
+});
+$('options-btn').addEventListener('click', () => {
+    $('first-tip').hidden = true;
+    setNotice('options-message', '');
+    $('options-dialog').showModal();
+});
+$('accept-hand').addEventListener('click', () => void withScoreboardWrite(() => decideHand(true)));
+$('decline-hand').addEventListener('click', () => void withScoreboardWrite(() => decideHand(false)));
+$('correct-score-btn').addEventListener('click', openScoreCorrection);
+$('score-correction-form').addEventListener('submit', event => {
+    event.preventDefault();
+    void withScoreboardWrite(correctScore);
+});
+// A held Enter must not activate the next button after the focus moves.
+document.querySelector('.scoreboard').addEventListener('keydown', event => {
+    if (event.repeat && event.key === 'Enter' &&
+        event.target.matches('.controls button, .decision-actions button, .game-actions button')) {
+        event.preventDefault();
+    }
+});
+$('undo-button').addEventListener('click', () => void withScoreboardWrite(() => undo()));
+$('new-game-btn').addEventListener('click', () => void withScoreboardWrite(() => nextGame()));
+$('next-dealer-btn').addEventListener('click', () => void withScoreboardWrite(() => {
+    if (['finished', 'accepted'].includes(currentRule().type) || handDecisionLocked()) return;
+    snapshot();
+    nextDealer();
+    commit(state.players[state.mode][state.round.dealer] + ' é o próximo embaralhador.', dealerAudio(true));
+}));
+$('edit-players-btn').addEventListener('click', () => openNames(false));
+$('edit-teams-btn').addEventListener('click', () => openNames(true));
+$('names-form').addEventListener('submit', event => {
+    event.preventDefault();
+    void withScoreboardWrite(saveNames);
+});
+$('change-game-mode-btn').addEventListener('click', changeMode);
+$('reset-game-btn').addEventListener('click', restartMatch);
+$('reset-all-btn').addEventListener('click', resetAll);
+$('rules-toggle-btn').addEventListener('click', () => $('rulesModal').showModal());
+$('theme-toggle-btn').addEventListener('click', () => void withScoreboardWrite(() => {
+    state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
+    saveState();
+    renderSettings();
+}));
+$('size-toggle-btn').addEventListener('click', () => void withScoreboardWrite(() => {
+    state.settings.largeText = !state.settings.largeText;
+    saveState();
+    renderSettings();
+}));
+$('sound-toggle-btn').addEventListener('click', () => void withScoreboardWrite(() => {
+    state.settings.sound = !state.settings.sound;
+    saveState();
+    renderSettings();
+    if (state.settings.sound) void announce(['som_ativado']);
+    else {
+        stopAudio();
+        // Muting is announced too, so nobody silences the scoreboard unnoticed.
+        void announcePriority(['som_desligado'], 'Som desligado.');
+    }
+}));
+$('copy-history-btn').addEventListener('click', () => copyText(historyText(Infinity), 'history-message', 'Resumo copiado.'));
+$('export-history-btn').addEventListener('click', () => {
+    window.open('https://wa.me/?text=' + encodeURIComponent(historyText(10, true)), '_blank', 'noopener,noreferrer');
+});
+$('share-app-btn').addEventListener('click', shareApp);
+$('install-btn').addEventListener('click', installApp);
+$('update-btn').addEventListener('click', () => {
+    if (!updateWorker) return;
+    if (!canSync) {
+        setNotice('options-message', 'O placar está só na memória. Copie o histórico antes de fechar o app.');
+        return;
+    }
+    reloadForUpdate = true;
+    updateWorker.postMessage('ACTIVATE_UPDATE');
+});
+$('privacy-btn').addEventListener('click', () => {
+    openInfo('Privacidade',
+        'Placar, nomes e histórico ficam neste navegador. Os nomes usam gravações do app ou uma voz pt-BR que o aparelho identifica como local. Sem essa voz, você ouve a equipe ou o jogador numerado.',
+        'Ao escolher WhatsApp, você abre o resumo no WhatsApp para decidir se quer enviar. Você pode apagar o histórico nas opções e remover todos os dados pelo navegador.');
+});
 
-// Variável para o fluxo de seleção de equipes
-let currentTeamBeingEdited = null; // 'nos' ou 'eles'
-let teamNameSelectionCallback = null;
-
-function editTeamNames() {
-    if (gameMode !== 4) return;
-    // Primeiro: escolhe nome da Equipe 1 (Nós)
-    openTeamNameModal('nos', () => {
-        // Depois: escolhe nome da Equipe 2 (Eles)
-        openTeamNameModal('eles', () => {
-            saveData(STORAGE_KEYS.TEAM_NAME_NOS, teamNameNos);
-            saveData(STORAGE_KEYS.TEAM_NAME_ELES, teamNameEles);
-            updateScoreSectionTitles();
-            speakText('equipes_atualizadas');
-            preloadPlayerNameAudios();
-        });
+window.addEventListener('storage', event => {
+    if (event.key !== SESSION_KEY && event.key !== null) return;
+    state = loadState();
+    stopAudio();
+    render();
+});
+window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    installPrompt = event;
+});
+window.addEventListener('appinstalled', () => {
+    installPrompt = null;
+    $('install-btn').hidden = true;
+});
+function resumeGame() {
+    syncState();
+    render();
+}
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') resumeGame();
+    else {
+        stopAudio(true);
+        void syncWakeLock();
+    }
+});
+window.addEventListener('pagehide', () => stopAudio(true));
+window.addEventListener('pageshow', event => { if (event.persisted) resumeGame(); });
+if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) $('install-btn').hidden = true;
+render();
+if (!state.setupDone) openNames(false, true);
+setInterval(tick, 250);
+if (!('serviceWorker' in navigator)) $('offline-status').textContent = 'Este navegador não oferece o preparo offline.';
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (reloadForUpdate) location.reload();
+    });
+    window.addEventListener('load', async () => {
+        try {
+            const registration = await navigator.serviceWorker.register('sw.js');
+            const checkUpdate = () => {
+                const active = !!registration.active;
+                $('offline-status').textContent = active ? 'Placar e vozes disponíveis offline.'
+                    : registration.installing ? 'Preparando o placar e as vozes para jogar offline…'
+                    : 'Preparo offline incompleto. Reabra com internet para tentar novamente.';
+                updateWorker = navigator.serviceWorker.controller ? registration.waiting : null;
+                $('update-btn').hidden = !updateWorker;
+            };
+            const observeInstall = () => {
+                registration.installing?.addEventListener('statechange', checkUpdate);
+                checkUpdate();
+            };
+            registration.addEventListener('updatefound', observeInstall);
+            observeInstall();
+            void navigator.serviceWorker.ready.then(checkUpdate);
+        } catch (error) {
+            $('offline-status').textContent = 'Preparo offline indisponível. Reabra com internet para tentar novamente.';
+            console.warn('Modo offline indisponível.', error);
+        }
     });
 }
-
-function openTeamNameModal(team, callback) {
-    currentTeamBeingEdited = team;
-    teamNameSelectionCallback = callback;
-    const modal = document.getElementById('teamNameModal');
-    const title = document.getElementById('teamModalTitle');
-    const grid = document.getElementById('teamNameGrid');
-    const customInput = document.getElementById('customTeamNameInput');
-
-    title.textContent = team === 'nos' ? 'Nome da Equipe 1 (Nós)' : 'Nome da Equipe 2 (Eles)';
-    customInput.value = '';
-
-    // Preenche o grid com os nomes engraçados
-    grid.innerHTML = '';
-    FUNNY_TEAM_NAMES.forEach(name => {
-        const btn = document.createElement('button');
-        btn.className = 'team-name-option';
-        btn.textContent = name;
-        btn.addEventListener('click', () => selectTeamName(name));
-        grid.appendChild(btn);
-    });
-
-    modal.classList.remove('hidden');
-}
-
-function selectTeamName(name) {
-    if (currentTeamBeingEdited === 'nos') {
-        teamNameNos = name;
-    } else {
-        teamNameEles = name;
-    }
-    document.getElementById('teamNameModal').classList.add('hidden');
-    if (teamNameSelectionCallback) {
-        setTimeout(teamNameSelectionCallback, 200);
-    }
-}
-
-// --- Lógica do Embaralhador ---
-function advanceDealer(speakAnnounce = false, callback = null) {
-    const numExpectedPlayers = gameMode;
-    if (playerNames.length !== numExpectedPlayers) {
-        if (speakAnnounce) alert(`Defina os ${numExpectedPlayers} nomes dos jogadores primeiro.`);
-        if (callback) callback(); return false;
-    }
-    currentDealerIndex = (currentDealerIndex + 1) % numExpectedPlayers;
-    saveData(STORAGE_KEYS.DEALER_INDEX, currentDealerIndex);
-    updateDealerDisplay();
-    if (speakAnnounce && playerNames[currentDealerIndex]) {
-        const nameKey = getNameAudioKey(playerNames[currentDealerIndex]);
-        if (nameKey) {
-            speakText(['proximo_embaralhar', nameKey].filter(Boolean), true, callback);
-        } else {
-            playAudioSequence(['proximo_embaralhar'], () => {
-                speakFallback(playerNames[currentDealerIndex], callback);
-            });
-        }
-    } else if (callback) {
-        callback();
-    }
-    return true;
-}
-
-// --- Lógica Principal de Pontuação ---
-function changeScore(team, amount, speakPointText = null, ignoreMaoDeOnzeCheck = false) {
-    if (isGameEffectivelyOver) {
-        return false;
-    }
-
-    const numExpectedPlayers = gameMode;
-    if (playerNames.length !== numExpectedPlayers) {
-        alert(`Por favor, defina os nomes dos ${numExpectedPlayers} jogadores antes de pontuar.`);
-        getPlayerNames(true); return false;
-    }
-
-    if (isInitialState && amount > 0 && !gameStartTime) startTimer();
-
-    let currentTargetScore = team === 'nos' ? scoreNos : scoreEles;
-    if ((amount > 0 && currentTargetScore >= maxScore) ||
-        (amount < 0 && currentTargetScore <= 0 && amount !== -currentTargetScore) ||
-        (amount < 0 && (currentTargetScore + amount) < 0)
-    ) {
-        if (!(amount > 0 && currentTargetScore >= maxScore)) {
-            return false;
-        }
-    }
-
-    undoState = {
-        sN: scoreNos, sE: scoreEles, psN: prevScoreNos, psE: prevScoreEles,
-        dI: currentDealerIndex, isI: isInitialState,
-        gST: gameStartTime ? Date.now() - gameStartTime : null, mde: gameMode,
-        wasOver: isGameEffectivelyOver
-    };
-    if (undoButton) undoButton.disabled = false;
-
-    prevScoreNos = scoreNos; prevScoreEles = scoreEles; isInitialState = false;
-    let winner = null;
-
-    if (team === 'nos') {
-        scoreNos = Math.min(maxScore, Math.max(0, scoreNos + amount));
-        if (scoreNos >= maxScore) winner = 'nos';
-    } else {
-        scoreEles = Math.min(maxScore, Math.max(0, scoreEles + amount));
-        if (scoreEles >= maxScore) winner = 'eles';
-    }
-    updateCurrentGameDisplay(amount > 0 ? team : null, amount >= 3);
-
-    if (winner) {
-        isGameEffectivelyOver = true;
-        toggleScoreControls(false);
-    }
-
-    const afterPointSpeechAction = () => {
-        const finalAction = () => {
-            if (winner) {
-                processMatchEnd(winner);
-            } else {
-                saveGameState();
-                if (!ignoreMaoDeOnzeCheck) {
-                    checkMaoDeOnzeState();
-                }
-            }
-        };
-
-        if (winner) {
-            advanceDealer(false, finalAction);
-        } else if (amount > 0) {
-            advanceDealer(false, () => {
-                if (playerNames.length === gameMode && playerNames[currentDealerIndex]) {
-                    const nameKey = getNameAudioKey(playerNames[currentDealerIndex]);
-                    if (nameKey) {
-                        speakText(['embaralhador', nameKey].filter(Boolean), false, finalAction);
-                    } else {
-                        playAudioSequence(['embaralhador'], () => {
-                            speakFallback(playerNames[currentDealerIndex], finalAction);
-                        });
-                    }
-                } else { finalAction(); }
-            });
-        } else { finalAction(); }
-    };
-
-    if (speakPointText && amount !== 0) {
-        // Converte 'um ponto' -> 'um_ponto', 'Truco' -> 'truco', etc.
-        const pointKey = speakPointText.toLowerCase().replace(/\s+/g, '_');
-        let targetName = getTeamDisplayName(team);
-        const nameKey = getNameAudioKey(targetName);
-        if (nameKey) {
-            speakText([pointKey, 'para', nameKey].filter(Boolean), true, afterPointSpeechAction);
-        } else {
-            // Nome não tem MP3, usa MP3 de pontuação + fallback de voz para o nome
-            playAudioSequence([pointKey, 'para'].filter(k => k && audioCache[k]), () => {
-                speakFallback(targetName, afterPointSpeechAction);
-            });
-        }
-    } else {
-        afterPointSpeechAction();
-    }
-    return true;
-}
-
-// Helper: Pega o nome da equipe/jogador pro modo atual
-function getTeamDisplayName(team) {
-    if (team === 'nos') {
-        return gameMode === 4 ? teamNameNos : (playerNames[0] || "Jogador 1");
-    } else {
-        return gameMode === 4 ? teamNameEles : (playerNames[1] || "Jogador 2");
-    }
-}
-
-// --- Regra Mão de 11 e Escurinha ---
-function checkMaoDeOnzeState() {
-    const isNosOnze = scoreNos === 11;
-    const isElesOnze = scoreEles === 11;
-
-    // Reseta visibilidade dos paineis primeiro
-    document.getElementById('decisao-nos')?.classList.add('hidden');
-    document.getElementById('decisao-eles')?.classList.add('hidden');
-    toggleScoreControlsSpecific('nos', 'normal');
-    toggleScoreControlsSpecific('eles', 'normal');
-
-    if (isNosOnze && isElesOnze) {
-        speakText('escurinha');
-        toggleScoreControlsSpecific('nos', 'escurinha');
-        toggleScoreControlsSpecific('eles', 'escurinha');
-    } else if (isNosOnze) {
-        let teamName = getTeamDisplayName('nos');
-        const nameKey = getNameAudioKey(teamName);
-        if (nameKey) {
-            speakText(['mao_de_11', nameKey, 'decidir_mao_11'].filter(Boolean));
-        } else {
-            playAudioSequence(['mao_de_11'], () => {
-                speakFallback(teamName, () => { playAudioSequence(['decidir_mao_11']); });
-            });
-        }
-        toggleScoreControlsSpecific('nos', 'none');
-        document.getElementById('decisao-nos')?.classList.remove('hidden');
-        toggleScoreControlsSpecific('eles', 'none');
-    } else if (isElesOnze) {
-        let teamName = getTeamDisplayName('eles');
-        const nameKey = getNameAudioKey(teamName);
-        if (nameKey) {
-            speakText(['mao_de_11', nameKey, 'decidir_mao_11'].filter(Boolean));
-        } else {
-            playAudioSequence(['mao_de_11'], () => {
-                speakFallback(teamName, () => { playAudioSequence(['decidir_mao_11']); });
-            });
-        }
-        toggleScoreControlsSpecific('eles', 'none');
-        document.getElementById('decisao-eles')?.classList.remove('hidden');
-        toggleScoreControlsSpecific('nos', 'none');
-    }
-
-    // Mantém o botão Desfazer habilitado se houver estado anterior
-    if (undoButton && undoState) undoButton.disabled = false;
-}
-
-// Ativa/Trava botoes específicos de uma equipe
-// mode: 'normal', 'none' (hiddden), 'escurinha' (apenas +1 e -1 permiitido), 'aceitou11' (apenas +3 permitido)
-function toggleScoreControlsSpecific(team, mode) {
-    const controls = document.querySelectorAll(`.team .controls button[data-team="${team}"]`);
-    controls.forEach(btn => {
-        let amt = parseInt(btn.dataset.amount);
-
-        if (mode === 'none') {
-            btn.classList.add('hidden');
-        } else {
-            btn.classList.remove('hidden');
-
-            if (mode === 'escurinha') {
-                // Na escurinha, ninguém pode pedir truco (+3, +6, +9, +12)
-                if (amt >= 3 || amt === -1) {
-                    btn.disabled = true;
-                    if (amt >= 3) btn.classList.add('hidden'); // Oculta pra ficar limpo
-                } else {
-                    btn.disabled = false;
-                }
-            }
-            else if (mode === 'aceitou11') {
-                // Se aceitou a mão de 11, o jogo OBRIGATORIAMENTE vale 3 pontos.
-                // Esconde todos os botões exceto o +3 para facilitar.
-                if (amt !== 3) {
-                    btn.classList.add('hidden');
-                    btn.disabled = true;
-                } else {
-                    btn.disabled = false;
-                    btn.classList.remove('hidden');
-                }
-            }
-            else { // 'normal'
-                btn.disabled = false;
-            }
-        }
-    });
-
-    // Restaurar layout se o botão +1 voltar (caso tenha sido escondido antes)
-    if (mode === 'normal') {
-        controls.forEach(btn => { btn.classList.remove('hidden'); btn.disabled = false; });
-    }
-}
-
-// --- Funcionalidade Desfazer ---
-function undoLastAction() {
-    if (undoState) {
-        if (undoState.mde !== undefined && undoState.mde !== gameMode) {
-            alert("Não é possível desfazer após trocar o modo de jogo.");
-            speakText('nao_desfazer_modo', true);
-            undoState = null; if (undoButton) undoButton.disabled = true; return;
-        }
-        scoreNos = undoState.sN; scoreEles = undoState.sE;
-        prevScoreNos = undoState.psN; prevScoreEles = undoState.psE;
-        isInitialState = undoState.isI; currentDealerIndex = undoState.dI;
-
-        isGameEffectivelyOver = undoState.wasOver;
-        if (scoreNos < maxScore && scoreEles < maxScore) {
-            isGameEffectivelyOver = false;
-        }
-        toggleScoreControls(!isGameEffectivelyOver);
-
-        if (undoState.gST !== null && !gameStartTime) {
-            gameStartTime = Date.now() - undoState.gST; startTimer();
-        } else if (undoState.gST === null && gameStartTime) {
-            resetCurrentTimerDisplay();
-        }
-        updateCurrentGameDisplay(); updateDealerDisplay(); updateScoreSectionTitles(); saveGameState();
-
-        // Se voltou para algo que envolvia mão de 11.
-        checkMaoDeOnzeState();
-
-        undoState = null; if (undoButton) undoButton.disabled = true;
-        speakText('acao_desfeita', true);
-    } else {
-        speakText('nada_desfazer', true); if (undoButton) undoButton.disabled = true;
-    }
-}
-
-// --- Fim de Partida e Preparação para Próximo Jogo ---
-function processMatchEnd(winnerTeam) {
-    const durationMs = stopTimer();
-    if (durationMs !== null) {
-        matchDurationHistory.push({
-            duration: durationMs, winner: winnerTeam, mode: gameMode,
-            playerNames: [...playerNames],
-            teamNameNos: gameMode === 4 ? teamNameNos : null,
-            teamNameEles: gameMode === 4 ? teamNameEles : null
-        });
-        saveData(STORAGE_KEYS.DURATION_HISTORY, matchDurationHistory);
-        updateDurationHistoryDisplay();
-    }
-    undoState = null; if (undoButton) undoButton.disabled = true;
-
-    let winnerNameDisplay, winningTerm = "ganhou";
-    if (gameMode === 4) {
-        winnerNameDisplay = winnerTeam === 'nos' ? teamNameNos : teamNameEles;
-    } else {
-        winnerNameDisplay = winnerTeam === 'nos' ? (playerNames[0] || "Jogador 1") : (playerNames[1] || "Jogador 2");
-    }
-
-    const speechAndAlertCallback = () => {
-        let alertMsg = `${winnerNameDisplay} venceu a partida!\n\nDuração: ${formatTime(durationMs)}\nPlacar de Partidas:\n`;
-        const p1Display = gameMode === 4 ? teamNameNos : (playerNames[0] || "J1");
-        const p2Display = gameMode === 4 ? teamNameEles : (playerNames[1] || "J2");
-        alertMsg += `${p1Display}: ${matchesWonNos}\n${p2Display}: ${matchesWonEles}`;
-
-        alert(alertMsg);
-        updateMatchWinsDisplay();
-        prepareNextGame(); // AUTOMATICAMENTE PREPARA A PRÓXIMA PARTIDA APÓS O ALERT
-    };
-
-    setTimeout(() => {
-        if (winnerTeam === 'nos') matchesWonNos++; else matchesWonEles++;
-        saveData(STORAGE_KEYS.MATCHES_NOS, matchesWonNos);
-        saveData(STORAGE_KEYS.MATCHES_ELES, matchesWonEles);
-        const nameKey = getNameAudioKey(winnerNameDisplay);
-        const victoryKey = gameMode === 4 ? 'ganharam_partida' : 'ganhou_partida';
-        if (nameKey) {
-            speakText([nameKey, victoryKey].filter(Boolean), true, speechAndAlertCallback);
-        } else {
-            speakFallback(winnerNameDisplay, () => {
-                playAudioSequence([victoryKey], speechAndAlertCallback);
-            });
-        }
-    }, 300);
-}
-
-function prepareNextGame(isModeChange = false) {
-    scoreNos = 0; scoreEles = 0; prevScoreNos = 0; prevScoreEles = 0;
-    isInitialState = true; undoState = null;
-    isGameEffectivelyOver = false;
-    toggleScoreControls(true);
-
-    // Restaura os botões ao estado normal (desfaz qualquer estado de Mão de 11 / Escurinha)
-    toggleScoreControlsSpecific('nos', 'normal');
-    toggleScoreControlsSpecific('eles', 'normal');
-    document.getElementById('decisao-nos')?.classList.add('hidden');
-    document.getElementById('decisao-eles')?.classList.add('hidden');
-
-    if (undoButton) undoButton.disabled = true;
-    updateCurrentGameDisplay(); resetCurrentTimerDisplay();
-
-    if (isModeChange) {
-        matchesWonNos = 0; matchesWonEles = 0; updateMatchWinsDisplay();
-        playerNames = [];
-        if (gameMode === 4) { teamNameNos = "Nós"; teamNameEles = "Eles"; }
-        getPlayerNames(true);
-    } else {
-        saveGameState();
-        if (playerNames.length === gameMode && playerNames.every(name => name && name.trim() !== "")) {
-            setTimeout(startTimer, 150);
-        } else if (playerNames.length === gameMode) {
-            setTimeout(startTimer, 150);
-        }
-    }
-}
-
-// --- Funções de Reset ---
-function resetCurrentGame(isModeChange = false) {
-    if (isModeChange || confirm("Tem certeza que deseja reiniciar apenas o jogo atual (placar de 0 a 12)?")) {
-        prepareNextGame(isModeChange);
-        if (!isModeChange) speakText('jogo_reiniciado');
-    }
-}
-
-function resetAllScores() {
-    if (confirm("!!! ATENÇÃO !!!\n\nZerar TODO o placar?")) {
-        clearSavedGameData();
-        matchesWonNos = 0; matchesWonEles = 0;
-        if (gameMode === 4) { teamNameNos = "Nós"; teamNameEles = "Eles"; }
-        playerNames = []; currentDealerIndex = 0; matchDurationHistory = [];
-        updateMatchWinsDisplay(); updateScoreSectionTitles(); updateDealerDisplay();
-        updateDurationHistoryDisplay();
-        prepareNextGame(true);
-        speakText('placar_zerado');
-    }
-}
-
-// --- Tema e Som ---
-function setTheme(themeName) {
-    if (!bodyElement || !themeToggleButton || !themeMeta) return;
-    bodyElement.className = themeName + '-theme'; currentTheme = themeName;
-    saveData(STORAGE_KEYS.THEME, themeName);
-    themeToggleButton.textContent = themeName === 'dark' ? '☀️' : '🌙';
-    themeMeta.content = themeName === 'dark' ? '#1f1f1f' : '#f0f0f0';
-}
-function toggleTheme() { setTheme(currentTheme === 'dark' ? 'light' : 'dark'); }
-function setSound(soundOn) { isSoundOn = soundOn; saveData(STORAGE_KEYS.SOUND_ON, isSoundOn); updateSoundButtonIcon(); }
-function toggleSound() { setSound(!isSoundOn); if (isSoundOn) speakText('som_ativado', true); }
-
-// --- Funcionalidades Adicionais ---
-function toggleGameMode() {
-    if (confirm(`Deseja mudar para o modo de ${gameMode === 4 ? 2 : 4} jogadores?\nO jogo atual e o placar de partidas ganhas serão reiniciados.`)) {
-        gameMode = (gameMode === 4 ? 2 : 4);
-        saveGameMode();
-        updateUIBasedOnMode();
-        resetCurrentGame(true);
-        const modeKey = gameMode === 2 ? 'modo_alterado_2' : 'modo_alterado_4';
-        speakText(modeKey, true);
-    }
-}
-
-function exportHistoryToWhatsApp() {
-    const numExpectedPlayers = gameMode;
-    if (playerNames.length !== numExpectedPlayers) {
-        alert(`Defina os nomes dos ${numExpectedPlayers} jogadores e jogue algumas partidas antes de exportar.`); return;
-    }
-    let historyText = `*Histórico - Marcador Truco Acker (${gameMode} Jogadores)*\n\n`;
-    const currentP1Name = playerNames[0] || "Jogador 1";
-    const currentP2Name = playerNames[1] || "Jogador 2";
-    const currentP3Name = playerNames[2] || "Jogador 3";
-    const currentP4Name = playerNames[3] || "Jogador 4";
-
-    if (gameMode === 4) {
-        historyText += `*Equipes:*\n${teamNameNos} vs ${teamNameEles}\n`;
-        historyText += `*Jogadores ${teamNameNos}:* ${currentP1Name}, ${currentP3Name}\n`;
-        historyText += `*Jogadores ${teamNameEles}:* ${currentP2Name}, ${currentP4Name}\n\n`;
-    } else {
-        historyText += `*Jogadores:*\n${currentP1Name} vs ${currentP2Name}\n\n`;
-    }
-    const scoreTeam1Name = gameMode === 4 ? teamNameNos : currentP1Name;
-    const scoreTeam2Name = gameMode === 4 ? teamNameEles : currentP2Name;
-    historyText += `*Placar Atual:*\n${scoreTeam1Name}: ${scoreNos}\n${scoreTeam2Name}: ${scoreEles}\n\n`;
-    historyText += `*Partidas Ganhas (Sessão):*\n${scoreTeam1Name}: ${matchesWonNos}\n${scoreTeam2Name}: ${matchesWonEles}\n\n`;
-
-    const filteredDurationHistory = matchDurationHistory.filter(entry => entry.mode === gameMode);
-    if (filteredDurationHistory.length > 0) {
-        historyText += `*Histórico de Duração (Modo ${gameMode}P):*\n`;
-        filteredDurationHistory.forEach((entry, index) => {
-            let winnerDisplayNameExport;
-            const entryPNames = entry.playerNames || [];
-            const entryTNameNos = entry.teamNameNos;
-            const entryTNameEles = entry.teamNameEles;
-            if (entry.mode === 4) {
-                winnerDisplayNameExport = entry.winner === 'nos' ? (entryTNameNos || "Equipe 1") : (entryTNameEles || "Equipe 2");
-            } else {
-                winnerDisplayNameExport = entry.winner === 'nos' ? (entryPNames[0] || "Jogador 1") : (entryPNames[1] || "Jogador 2");
-            }
-            historyText += `Partida ${index + 1} (${winnerDisplayNameExport}): ${formatTime(entry.duration)}\n`;
-        });
-    } else { historyText += `Nenhuma partida concluída neste modo (${gameMode}P) para exibir no histórico de durações.\n`; }
-    historyText += `\nEmbaralhador Atual: ${dealerNameElement.textContent}`;
-
-    window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(historyText)}`, '_blank');
-    speakText('historico_pronto', true);
-}
-
-// --- Event Listeners ---
-function addEventListeners() {
-    // Controle do Modal de Regras
-    const rulesToggleBtn = document.getElementById('rules-toggle-btn');
-    const rulesModal = document.getElementById('rulesModal');
-    const closeRulesBtn = document.getElementById('closeRulesBtn');
-    const closeRulesBtnBottom = document.getElementById('closeRulesBtnBottom');
-
-    function openRules() { rulesModal.classList.remove('hidden'); }
-    function closeRules() { rulesModal.classList.add('hidden'); }
-
-    rulesToggleBtn?.addEventListener('click', openRules);
-    closeRulesBtn?.addEventListener('click', closeRules);
-    closeRulesBtnBottom?.addEventListener('click', closeRules);
-    rulesModal?.addEventListener('click', (e) => {
-        if (e.target === rulesModal) closeRules();
-    });
-
-    // Botão de nome personalizado de equipe
-    document.getElementById('customTeamNameBtn')?.addEventListener('click', () => {
-        const input = document.getElementById('customTeamNameInput');
-        const name = input?.value?.trim();
-        if (name) selectTeamName(name);
-    });
-
-    document.querySelector('.teams').addEventListener('click', e => {
-        const btn = e.target.closest('button');
-        if (btn?.dataset.team && btn.dataset.amount) changeScore(btn.dataset.team, parseInt(btn.dataset.amount), btn.dataset.speak);
-        // Botões Novod da Mao de 11
-        if (btn?.classList.contains('btn-aceitar')) {
-            const teamInfo = btn.dataset.team;
-            document.getElementById(`decisao-${teamInfo}`).classList.add('hidden');
-
-            // Se aceitou, libera APENAS o botão de +3 pontos p/ AMBAS equipes!
-            toggleScoreControlsSpecific('nos', 'aceitou11');
-            toggleScoreControlsSpecific('eles', 'aceitou11');
-
-            speakText('jogo_aceito');
-        }
-        if (btn?.classList.contains('btn-recusar')) {
-            const teamInfo = btn.dataset.team;
-            const inimigo = teamInfo === 'nos' ? 'eles' : 'nos';
-            document.getElementById(`decisao-${teamInfo}`).classList.add('hidden');
-
-            // Restaura os botões de todos p normal na próxima mão temporariamente pro toggle ficar certo
-            toggleScoreControlsSpecific('nos', 'normal');
-            toggleScoreControlsSpecific('eles', 'normal');
-
-            speakText('correu', true, () => {
-                // Aqui removemos o 'ignoreMaoDeOnzeCheck' para false.
-                // Como essa equipe correu, a rodada acabou, e a equipe A continuará com 11!
-                // Então o changeScore de 1 ponto pro inimigo vai fazer o fluxo analisar a pontuação de novo e armar Mão de 11 de novo na próxima rodada automaticamente!
-                changeScore(inimigo, 1, null, false);
-            });
-        }
-    });
-    themeToggleButton?.addEventListener('click', toggleTheme);
-    soundToggleButton?.addEventListener('click', toggleSound);
-    nextDealerButtonElement?.addEventListener('click', () => {
-        if (isGameEffectivelyOver) {
-            // A fala e o reinício automático são tratados em processMatchEnd
-            // speakText("A partida terminou. Uma nova partida será iniciada em breve.", true);
-            return;
-        }
-        advanceDealer(true);
-    });
-    undoButton?.addEventListener('click', undoLastAction);
-    editTeamsButton?.addEventListener('click', editTeamNames);
-    editPlayersButton?.addEventListener('click', () => getPlayerNames(false));
-    document.getElementById('reset-game-btn')?.addEventListener('click', () => resetCurrentGame(false));
-    document.getElementById('reset-all-btn')?.addEventListener('click', resetAllScores);
-    changeGameModeButton?.addEventListener('click', toggleGameMode);
-    exportHistoryButton?.addEventListener('click', exportHistoryToWhatsApp);
-}
-
-// --- Inicialização ---
-function initializeApp() {
-    mainTitleElement = document.getElementById('main-title');
-    scoreNosElement = document.getElementById('score-nos');
-    scoreElesElement = document.getElementById('score-eles');
-    prevScoreNosElement = document.getElementById('prev-score-nos');
-    prevScoreElesElement = document.getElementById('prev-score-eles');
-    matchWinsNosElement = document.getElementById('match-wins-nos');
-    matchWinsElesElement = document.getElementById('match-wins-eles');
-    dealerNameElement = document.getElementById('current-dealer-name');
-    currentTimerElement = document.getElementById('current-timer-display');
-    durationHistoryListElement = document.getElementById('duration-history-list');
-    undoButton = document.getElementById('undo-button');
-    teamNameNosElement = document.getElementById('team-name-nos');
-    teamNameElesElement = document.getElementById('team-name-eles');
-    themeToggleButton = document.getElementById('theme-toggle-btn');
-    soundToggleButton = document.getElementById('sound-toggle-btn');
-    bodyElement = document.body;
-    themeMeta = document.getElementById('theme-color-meta');
-    editPlayersButton = document.getElementById('edit-players-btn');
-    editTeamsButton = document.getElementById('edit-teams-btn');
-    changeGameModeButton = document.getElementById('change-game-mode-btn');
-    exportHistoryButton = document.getElementById('export-history-btn');
-    footerTextElement = document.getElementById('footer-text');
-    dealerSectionElement = document.querySelector('.dealer-section');
-    nextDealerButtonElement = document.getElementById('next-dealer-btn');
-    // scoreControlsContainer é definido na primeira chamada de toggleScoreControls
-
-    // Pré-carrega todos os MP3 estáticos na memória
-    preloadStaticAudio();
-
-    loadGameSettings(); setTheme(currentTheme); setSound(isSoundOn);
-    loadGameData();
-
-    // Pré-carrega áudios dos nomes já salvos
-    preloadPlayerNameAudios();
-    updateUIBasedOnMode();
-    updateMainTitle(); updateFooterCredit(); updateCurrentGameDisplay();
-    updateMatchWinsDisplay();
-    updateDurationHistoryDisplay();
-    if (undoButton) undoButton.disabled = (undoState === null);
-    addEventListeners();
-
-    toggleScoreControls(!isGameEffectivelyOver);
-
-    const numExpectedPlayers = gameMode;
-    // Se os nomes não estiverem definidos ou forem os padrão "Jogador X", pede para definir.
-    // A voz será iniciada aqui se getPlayerNames for chamado e o usuário interagir com o prompt.
-    if (playerNames.length !== numExpectedPlayers || !playerNames.every(name => name && name.trim() !== "") || playerNames.some(name => name.startsWith("Jogador "))) {
-        setTimeout(() => getPlayerNames(true), 300);
-    } else {
-        resetCurrentTimerDisplay();
-        if (gameStartTime && !isGameEffectivelyOver) {
-            const elapsed = Date.now() - gameStartTime;
-            currentTimerElement.textContent = formatTime(elapsed);
-            startTimer();
-        }
-    }
-
-    // Check if re-opening game triggers a Mao de 11 scenario visually
-    if (!isInitialState && !isGameEffectivelyOver) {
-        checkMaoDeOnzeState();
-    }
-}
-document.addEventListener('DOMContentLoaded', initializeApp);
