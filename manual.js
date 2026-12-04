@@ -330,12 +330,13 @@
     }
 
     // maos: { eu: [[n, naipe], ...], ... }; começa por quem está à direita do embaralhador
-    async function distribuir(m, maos, { inicio = 'eu', abrirEu = true, abrirTodas = false } = {}) {
+    async function distribuir(m, maos, { inicio = 'eu', abrirEu = true, abrirTodas = false, ja = {} } = {}) {
         const ordem = [...ORDEM.slice(ORDEM.indexOf(inicio)), ...ORDEM.slice(0, ORDEM.indexOf(inicio))];
-        const res = { eu: [], dir: [], par: [], esq: [] };
+        const res = { eu: [...(ja.eu || [])], dir: [...(ja.dir || [])], par: [...(ja.par || [])], esq: [...(ja.esq || [])] };
         const voos = [];
         for (let i = 0; i < 3; i++) {
             for (const k of ordem) {
+                if (i < (ja[k]?.length || 0)) continue;
                 const [n, s] = maos[k][i];
                 const c = P.carta(n, s, { ...m.p, aberta: false, r: 0, s: 1 });
                 res[k].push(c);
@@ -411,7 +412,7 @@
         naipes: `<p>Entre as manilhas quem decide é o <strong>naipe</strong>. Por isso <strong>manilha nunca empacha</strong>: a de naipe mais forte sempre ganha.</p>
 <p><strong>Manilhas, da mais forte para a mais fraca:</strong></p><ol><li><strong>Zap</strong> (Paus)</li><li><strong>Copas</strong></li><li><strong>Espadilha</strong> (Espadas)</li><li><strong>Ouros</strong></li></ol>
 <p class="destaque">Qualquer manilha, até a de Ouros, ganha de qualquer carta normal, inclusive do 3.</p>`,
-        mao: `<ul><li>Uma rodada se chama <strong>mão</strong>. Cada jogador recebe <strong>3 cartas</strong>.</li><li>Quem embaralha passa o monte para o jogador da <strong>esquerda dele</strong> cortar. Com 4 jogadores, quem cortou pega uma carta do corte, olha e <strong>passa para o parceiro</strong>. Depois devolve o monte para quem embaralhou.</li><li>As cartas são dadas a começar pelo jogador da <strong>direita</strong> de quem embaralhou. Esse jogador também <strong>joga primeiro</strong>.</li><li>A mão tem até 3 <strong>tombos</strong>. Em cada tombo, cada um joga 1 carta, e a vez passa para o jogador <strong>à sua direita</strong>. A carta mais forte ganha o tombo, e quem ganhou começa o próximo.</li><li>A equipe que ganhar <strong>2 dos 3 tombos</strong> ganha a mão e marca <strong>1 ponto</strong>.</li></ul>`,
+        mao: `<ul><li>Uma rodada se chama <strong>mão</strong>. Cada jogador recebe <strong>3 cartas</strong>.</li><li>Quem embaralha passa o monte para o jogador da <strong>esquerda dele</strong> cortar. Com 4 jogadores, quem cortou pega uma carta do corte, olha e <strong>passa para o parceiro</strong>: ela é a <strong>primeira das 3 cartas</strong> dele, e quem dá as cartas entrega só mais 2 para ele. Depois devolve o monte para quem embaralhou.</li><li>As cartas são dadas a começar pelo jogador da <strong>direita</strong> de quem embaralhou. Esse jogador também <strong>joga primeiro</strong>.</li><li>A mão tem até 3 <strong>tombos</strong>. Em cada tombo, cada um joga 1 carta, e a vez passa para o jogador <strong>à sua direita</strong>. A carta mais forte ganha o tombo, e quem ganhou começa o próximo.</li><li>A equipe que ganhar <strong>2 dos 3 tombos</strong> ganha a mão e marca <strong>1 ponto</strong>.</li></ul>`,
         empate: `<p><strong>Empachar</strong> é empatar: a carta mais alta de cada equipe tem o mesmo número (e não é manilha).</p>
 <ul><li><strong>Empachou o 1º tombo:</strong> ninguém ganhou ainda. Quem ganhar o 2º tombo leva a mão.</li><li><strong>Empachou o 1º e o 2º:</strong> quem ganhar o 3º tombo leva a mão.</li><li><strong>Empachou o 2º ou o 3º tombo:</strong> quem ganhou o 1º tombo leva a mão.</li><li><strong>Empataram os 3 tombos:</strong> ninguém marca ponto. A mão é anulada e o baralho passa para o próximo.</li></ul>
 <p class="destaque">Atenção: quem pede truco <strong>já vendo as cartas da mesa</strong> tem que matar. Se empachar, perde a mão. Veja o capítulo "Truco empachado".</p>`,
@@ -420,7 +421,7 @@
 <p>Quem pediu não aumenta o próprio pedido: os aumentos vão sempre alternando entre as equipes. Dá para aumentar na hora ou mais tarde, na mesma mão. <strong>Quem pediu</strong> é sempre quem fez o último pedido.</p>
 <p><strong>Quanto vale cada pedido:</strong></p>
 <ul><li>Truco: aceito vale <strong>3</strong>; se correrem, quem pediu leva <strong>1</strong>.</li><li>Seis: aceito vale <strong>6</strong>; se correrem, <strong>3</strong>.</li><li>Nove: aceito vale <strong>9</strong>; se correrem, <strong>6</strong>.</li><li>Doze: aceito vale <strong>12</strong>; se correrem, <strong>9</strong>.</li></ul>`,
-        empachado: `<p class="aviso"><strong>Atenção: truco empachado</strong><br>Quem pede truco (ou Seis, Nove, Doze) <strong>já vendo as cartas da mesa</strong>, por exemplo sendo o último a jogar, e é aceito, <strong>tem que matar</strong>: jogar carta maior. Se a carta dele <strong>empachar ou for menor</strong>, a equipe dele <strong>perde a mão na hora</strong> e os pontos vão para a outra equipe.</p>
+        empachado: `<p class="aviso"><strong>Atenção: truco empachado</strong><br>Quem pede truco (ou Seis, Nove, Doze) <strong>já vendo as cartas da mesa</strong>, por exemplo sendo o último a jogar, e é aceito, <strong>tem que matar</strong>: jogar carta maior. Se a carta dele <strong>empachar ou for menor</strong>, a equipe dele <strong>perde a mão na hora</strong> e os pontos vão para a outra equipe. A carta do <strong>parceiro</strong> conta como sua, porque você já viu: se a maior carta da sua dupla empachar ou perder, vocês perdem a mão.</p>
 <ul><li>Se a outra equipe <strong>correr</strong>, quem pediu ganha os pontos e não precisa mostrar a carta, mesmo que fosse blefe.</li><li>Se o truco foi pedido <strong>antes</strong> de ver as cartas da mesa, o empache segue a regra normal (veja o capítulo Empachou).</li><li>Manilha nunca empacha, porque o naipe decide. Então ela é segura.</li></ul>`,
         onze: `<p>Quando uma equipe chega a <strong>11 pontos</strong>, começa a <strong>mão de 11</strong>:</p>
 <ul><li>As duas duplas podem olhar as cartas do <strong>próprio parceiro</strong>. (No 1 contra 1, cada um vê só as suas.)</li><li><strong>Só a equipe que tem 11</strong> decide se joga.</li><li><strong>Aceitou:</strong> a mão vale <strong>3 pontos</strong> e ninguém pode pedir truco.</li><li><strong>Correu:</strong> os adversários ganham <strong>1 ponto</strong>, sem jogar as cartas.</li></ul>`,
@@ -429,7 +430,8 @@
 <p class="destaque">No placar do app, em 11 a 11 aparece só o botão +1.</p>`,
         app: `<p>O app só marca os pontos; o jogo é na mesa. Toque, na equipe que ganhou, o botão do valor da mão:</p>
 <ul><li><strong>+1</strong>: mão normal, ou correram do Truco.</li><li><strong>+3</strong>: Truco aceito, ou correram do Seis.</li><li><strong>+6</strong>: Seis aceito, ou correram do Nove.</li><li><strong>+9</strong>: Nove aceito, ou correram do Doze.</li><li><strong>+12</strong>: Doze aceito.</li></ul>
-<p>Na <strong>mão de 11</strong> o app pergunta Aceitar ou Correr. Aceitando, só aparece o +3. Correndo, o adversário ganha 1 ponto. Em <strong>11 a 11</strong> só aparece o +1. Errou? Use <strong>Desfazer</strong> ou <strong>Corrigir placar</strong>.</p>`,
+<p>Na <strong>mão de 11</strong> o app pergunta Aceitar ou Correr. Aceitando, só aparece o +3. Correndo, o adversário ganha 1 ponto. Em <strong>11 a 11</strong> só aparece o +1. Errou? Use <strong>Desfazer</strong> ou <strong>Corrigir placar</strong>.</p>
+<p><strong>Mão anulada</strong> (os 3 tombos empataram): não marque ponto. Toque em <strong>Próximo</strong>, ao lado do embaralhador, para passar o baralho.</p>`,
     };
 
     /* ================= Capítulos ================= */
@@ -863,17 +865,17 @@
     let mesa5 = null;
     CAPS.push({
         id: 'mao', titulo: 'A mão e os tombos', sub: 'Quem ganha 2 de 3 tombos leva o ponto', mini: [12, 'ouros'], regra: R.mao,
-        montar() { P.inclinar(22); nomes(); P.placar(0, 0); mesa5 = { mao: null, monte: null }; },
+        montar() { P.inclinar(22); nomes(); P.placar(0, 0); mesa5 = { mao: null, monte: null, corte: null }; },
         passos: [
             {
-                t: 'Nesta mão, quem embaralha é o jogador da <b>sua esquerda</b>. Depois, o <b>seu parceiro</b> (na sua frente) corta o monte, olha uma carta do corte e <b>passa para você</b>.',
+                t: 'Nesta mão, quem embaralha é o jogador da <b>sua esquerda</b>. Depois, o <b>seu parceiro</b> (na sua frente) corta o monte, olha uma carta do corte e <b>passa para você</b>. Ela já é a <b>sua primeira carta</b>.',
                 async f() {
                     const quem = P.rotulo('Embaralha', 9, 76, 'ouro');
                     const m = await embaralhar({ x: 24, y: 50 });
                     await P.mover(m, { x: 50, y: 22 }, { dur: 600, arco: 30 });
                     P.tirar(quem);
                     const corte = P.rotulo('Corta', 50, 33, 'ouro');
-                    const topo = P.carta(1, 'copas', { ...m.p, aberta: false });
+                    const topo = P.carta(...MAOS.eu[0], { ...m.p, aberta: false });
                     await P.mover(topo, { x: 60, y: 24, r: 10 }, { dur: 420, arco: 25 });
                     await P.esperar(250);
                     P.tirar(corte);
@@ -882,16 +884,17 @@
                     await P.virar(topo, true, 450);
                     await P.esperar(900);
                     await P.virar(topo, false, 350);
-                    P.remover(topo);
+                    await P.mover(topo, { ...L.eu.mao(0), aberta: false }, { dur: 450, arco: 20 });
+                    mesa5.corte = topo;
                     P.tirar(passa);
                     await P.mover(m, { x: 50, y: 50 }, { dur: 500, arco: 20 });
                     mesa5.monte = m;
                 },
             },
             {
-                t: 'Cada jogador recebe <b>3 cartas</b>. A distribuição começa por <b>você</b>, que está à direita de quem embaralhou. Por isso, você também <b>joga primeiro</b>.',
+                t: 'Todos ficam com <b>3 cartas</b>. Você já tem a carta do corte, então recebe <b>só mais 2</b>. A distribuição começa por <b>você</b>, que está à direita de quem embaralhou. Por isso, você também <b>joga primeiro</b>.',
                 async f() {
-                    mesa5.mao = await distribuir(mesa5.monte, MAOS, { inicio: 'eu' });
+                    mesa5.mao = await distribuir(mesa5.monte, MAOS, { inicio: 'eu', ja: mesa5.corte ? { eu: [mesa5.corte] } : {} });
                 },
             },
             {
@@ -1471,6 +1474,7 @@
                 ['Mão normal, ninguém pediu nada. Vocês venceram.', 1, 'na sua equipe'],
                 ['Pediram Doze e o outro lado correu.', 9, 'para quem pediu o Doze'],
                 ['Mão de 11 aceita e vocês venceram.', 3, 'na sua equipe'],
+                ['Você pediu truco vendo a mesa, eles aceitaram, e empachou.', 3, 'na equipe Eles'],
             ];
             let i = 0;
             const perg = box.querySelector('#x-perg'), op = box.querySelector('#x-op'), resp = box.querySelector('#x-resp');

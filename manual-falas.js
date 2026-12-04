@@ -45,8 +45,8 @@ self.FALAS = {
     naipes_x: 'Olhe o vira, descubra as manilhas, e toque na carta que ganha.',
 
     // Capítulo 6 · A mão e os tombos
-    mao_1: 'Capítulo seis: a mão e os tombos. Nesta mão, quem embaralha é o jogador da sua esquerda. Depois, o seu parceiro, que está na sua frente, corta o monte, olha uma carta do corte e passa para você.',
-    mao_2: 'Cada jogador recebe três cartas. A distribuição começa por você, que está à direita de quem embaralhou. Por isso, você também joga primeiro.',
+    mao_1: 'Capítulo seis: a mão e os tombos. Nesta mão, quem embaralha é o jogador da sua esquerda. Depois, o seu parceiro, que está na sua frente, corta o monte, olha uma carta do corte e passa para você. Ela já é a sua primeira carta.',
+    mao_2: 'Todos ficam com três cartas. Você já tem a carta do corte, então recebe só mais duas. A distribuição começa por você, que está à direita de quem embaralhou. Por isso, você também joga primeiro.',
     mao_3: 'Agora vira-se o vira: quatro de Paus. Então as manilhas são os cincos. Você tem o cinco de Ouros: uma manilha!',
     mao_4: 'Primeiro tombo. Cada um joga uma carta, e a vez passa para o jogador à sua direita. A carta mais forte ganha. O seu três é a maior: nós ganhamos o primeiro tombo.',
     mao_5: 'Segundo tombo. Quem ganhou começa. O dois de Copas deles ganha do Rei e do Cavalo: eles ganham o segundo tombo.',
@@ -113,6 +113,7 @@ self.FALAS = {
     app_q5: 'Mão normal, ninguém pediu nada, e vocês venceram. Qual botão?',
     app_q6: 'Pediram doze, e o outro lado correu. Qual botão?',
     app_q7: 'Mão de onze aceita, e vocês venceram. Qual botão?',
+    app_q8: 'Você pediu truco vendo a mesa, eles aceitaram, e empachou. Qual botão?',
 
     // Respostas gerais
     acertou: 'Acertou!',
