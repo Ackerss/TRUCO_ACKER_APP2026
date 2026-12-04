@@ -171,17 +171,33 @@ function speakLocally(text, voice) {
     });
 }
 
+// Plays recorded clips one after another and resolves when the last one ends
+// (or is stopped).
+function playClips(list) {
+    const clips = list.filter(Boolean);
+    if (!clips.length) return Promise.resolve();
+    return new Promise(resolve => {
+        let when = context.currentTime + 0.02;
+        clips.forEach((audio, index) => {
+            const clip = context.createBufferSource();
+            clip.buffer = audio.buffer;
+            clip.connect(context.destination);
+            clip.onended = () => {
+                if (playing.delete(clip)) clip.disconnect();
+                if (index === clips.length - 1) resolve();
+            };
+            clip.start(when, audio.offset, audio.duration);
+            playing.add(clip);
+            when += audio.duration;
+        });
+    });
+}
+
 async function playAnnouncement(keys, sentence, priority = false) {
     cancelPlayback();
     if (!keys.length || document.visibilityState === 'hidden') return true;
     const turn = sequence;
     try {
-        const hasCustomName = keys.some(key => typeof key === 'object');
-        if (hasCustomName && sentence) {
-            const voice = localBrazilianVoice();
-            if (voice && await speakLocally(sentence, voice)) return true;
-            if (turn !== sequence) return true;
-        }
         context ??= new AudioContext();
         await context.resume();
         const clips = await Promise.all(keys.map(key => decodeClip(typeof key === 'string' ? key : key.fallback).catch(() => null)));
@@ -193,30 +209,37 @@ async function playAnnouncement(keys, sentence, priority = false) {
             const voice = localBrazilianVoice();
             return voice && sentence ? speakLocally(sentence, voice) : false;
         }
-        let resolvePlayback;
-        const finished = priority ? new Promise(resolve => { resolvePlayback = resolve; }) : null;
-        const last = clips.findLastIndex(Boolean);
-        let when = context.currentTime + 0.02;
-        for (const [index, audio] of clips.entries()) {
-            if (!audio) continue;
-            const clip = context.createBufferSource();
-            clip.buffer = audio.buffer;
-            clip.connect(context.destination);
-            clip.onended = () => {
-                if (playing.delete(clip)) clip.disconnect();
-                if (index === last) resolvePlayback?.();
-            };
-            clip.start(when, audio.offset, audio.duration);
-            playing.add(clip);
-            when += audio.duration;
+        // Only a name without a recording uses the device voice. The rest of
+        // the sentence keeps the recorded Francisca clips, in order.
+        const voice = keys.some(key => typeof key === 'object') ? localBrazilianVoice() : null;
+        let complete = true;
+        let start = 0;
+        while (start < keys.length) {
+            if (turn !== sequence) return true;
+            const key = keys[start];
+            if (typeof key === 'object' && voice) {
+                const spoken = await speakLocally(key.name, voice);
+                if (turn !== sequence) return true;
+                if (!spoken) {
+                    if (clips[start]) await playClips([clips[start]]);
+                    else complete = false;
+                }
+                start++;
+                continue;
+            }
+            let stop = start + 1;
+            while (stop < keys.length && !(typeof keys[stop] === 'object' && voice)) stop++;
+            const run = clips.slice(start, stop);
+            if (run.some(audio => !audio)) complete = false;
+            const playback = playClips(run);
+            if (priority || stop < keys.length) await playback;
+            start = stop;
         }
-        if (finished && last !== -1) await finished;
-        return clips.every(Boolean);
+        return complete;
     } catch {
         return false;
     }
 }
-
 
 export function announce(keys, sentence) {
     return priorityAudio ? Promise.resolve(false) : playAnnouncement(keys, sentence);

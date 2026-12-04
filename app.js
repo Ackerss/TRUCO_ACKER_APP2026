@@ -367,8 +367,8 @@ const SPOKEN_NUMBERS = ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis'
 const numberClip = number => 'correcao/pontos_' + number;
 
 // Changes that could go unnoticed at the table are announced even with the
-// game sound off, always with the recorded Francisca voice.
-const recordedOnly = keys => keys.map(key => typeof key === 'object' ? key.fallback : key);
+// game sound off, with the recorded Francisca voice (a custom name may use the
+// device voice; if that fails, the recorded team or player number is used).
 const spokenScore = score => score.map(n => SPOKEN_NUMBERS[n]).join(' a ');
 function scoreNow(message, after, lead, leadSpeech) {
     return { message, speech: 'Atenção. ' + leadSpeech + ' Placar agora: ' + spokenScore(after) + '.',
@@ -409,7 +409,7 @@ function scorePoint(team, amount, ran = false) {
         const removed = 'Menos 1 ponto para ' + teamName(team) + ': ' + round.previous.join(' a ') + ' para ' + round.score.join(' a ') + '.';
         round.lastCorrection = removed;
         const correction = scoreNow(removed, round.score,
-            ['correcao/menos_um_ponto_para', ...recordedOnly(teamAudio(team))], 'Menos um ponto para ' + teamName(team) + '.');
+            ['correcao/menos_um_ponto_para', ...teamAudio(team)], 'Menos um ponto para ' + teamName(team) + '.');
         commit(removed, [], undefined, correction);
         return;
     }
@@ -594,7 +594,7 @@ function nameField(value, label, fallback, options) {
         const name = input.value.trim() || spoken;
         const keys = voiceFor(name, voiceFor(spoken)[0]);
         const custom = typeof keys[0] === 'object';
-        const notice = localBrazilianVoice() ? 'Este nome usa a voz brasileira do aparelho.'
+        const notice = localBrazilianVoice() ? 'Só este nome usa a voz do celular. O resto da narração continua com a voz gravada.'
             : 'Sem gravação ou voz brasileira local. A Francisca diz “' + spoken + '”.';
         setNotice('name-message', custom ? notice : '');
         if (!await announce(keys, name)) {
@@ -965,7 +965,7 @@ $('update-btn').addEventListener('click', () => {
 });
 $('privacy-btn').addEventListener('click', () => {
     openInfo('Privacidade',
-        'Placar, nomes e histórico ficam neste navegador. Os nomes usam gravações do app ou uma voz pt-BR que o aparelho identifica como local. Sem essa voz, você ouve a equipe ou o jogador numerado.',
+        'Placar, nomes e histórico ficam neste navegador. Os nomes usam gravações do app. Um nome sem gravação é dito por uma voz pt-BR local do aparelho, só no lugar do nome; sem essa voz, você ouve a equipe ou o jogador numerado.',
         'Ao escolher WhatsApp, você abre o resumo no WhatsApp para decidir se quer enviar. Você pode apagar o histórico nas opções e remover todos os dados pelo navegador.');
 });
 

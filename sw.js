@@ -58,7 +58,7 @@ const nicknames = ['dieguito', 'zeu', 'zeus', 'galegao'];
 const cues = ['um_ponto', 'truco', 'seis', 'nove', 'doze', 'embaralhador', 'proximo_embaralhar', 'ganhou_partida'];
 importScripts('./manual-falas.js');
 const MANUAL_AUDIO = Object.keys(self.FALAS || {}).map(key => './audio/manual/' + key + '.mp3');
-const CACHE = 'truco-acker-cache-v3.19';
+const CACHE = 'truco-acker-cache-v3.20';
 const CORE = [
     './', './index.html', './styles.css', './app.js', './voice.js', './manifest.json',
     './manual.html', './manual.css', './manual.js', './cartas.js', './manual-falas.js',
